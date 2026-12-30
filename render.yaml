@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: yt-clipper
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: WHISPER_MODEL
+        value: tiny
+      - key: PYTHONUNBUFFERED
+        value: "1"

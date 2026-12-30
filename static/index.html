@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YT Clipper — Hinglish Multi-Colour HD Shorts</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff3b5c'/%3E%3Cpath d='M25 19l22 13-22 13z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0b11;
+    --panel: #14141e;
+    --panel-2: #1c1c29;
+    --border: #2a2a3d;
+    --text: #f3f3f8;
+    --muted: #9898b2;
+    --accent: #ff3b5c;
+    --accent-2: #ff7a93;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  header {
+    padding: 15px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(20,20,30,0.92);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    backdrop-filter: blur(8px);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  header h1 { font-size: 19px; margin: 0; }
+  .badge {
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+  }
+  .badge.soft {
+    background: #1b332b;
+    color: var(--ok);
+    border: 1px solid rgba(52,211,153,0.3);
+  }
+  main {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+  }
+  .card + .card { margin-top: 18px; }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card h2 { font-size: 15px; margin: 0; font-weight: 700; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 12px 0 5px; }
+  input[type="text"], input[type="number"], select {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 13.5px;
+    font-family: inherit;
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 4px 0; }
+  input[type="color"] {
+    width: 100%; height: 34px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--panel-2); padding: 2px; cursor: pointer;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row-inline { display: flex; gap: 8px; align-items: center; }
+  .row-inline input[type="text"] { flex: 1; }
+  .value { float: right; color: var(--text); font-weight: 600; }
+
+  .tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    background: var(--panel-2); padding: 4px; border-radius: 10px;
+    border: 1px solid var(--border); margin-top: 8px;
+  }
+  .tab {
+    border: 0; background: transparent; color: var(--muted); padding: 8px 10px;
+    border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .tab.active { background: var(--accent); color: #fff; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip {
+    padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12px;
+  }
+  .chip:hover { border-color: var(--accent-2); }
+  .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  .combo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .combo-btn {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  .combo-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #261b25; }
+  .combo-dots { display: inline-flex; align-items: center; }
+  .dot {
+    width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.4);
+  }
+  .dot + .dot { margin-left: -4px; }
+
+  .btn {
+    width: 100%; margin-top: 16px; padding: 12px 14px; border: 0; border-radius: 11px;
+    cursor: pointer; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff; font-weight: 700; font-size: 14.5px;
+  }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-sec {
+    padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+  }
+  .btn-sec:hover { border-color: var(--accent-2); }
+  .btn-sec:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-danger {
+    background: rgba(248,113,113,0.12); color: var(--err); border-color: rgba(248,113,113,0.35);
+  }
+
+  .video-card {
+    display: none; gap: 12px; align-items: center; margin-top: 12px; padding: 10px;
+    border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border);
+  }
+  .video-card.show { display: flex; }
+  .video-card img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #000; flex-shrink: 0; }
+  .video-meta { min-width: 0; }
+  .video-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .video-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+  .ranges { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .range-row {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+  }
+  .range-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 6px; font-size: 12px; color: var(--muted);
+  }
+  .range-grid { display: grid; grid-template-columns: 1fr 1fr 78px; gap: 7px; }
+  .range-grid label { margin: 0 0 3px; font-size: 11px; }
+  .range-grid input { padding: 7px 8px; font-size: 13px; }
+  .dur-pill {
+    font-size: 11px; color: var(--ok); background: rgba(52,211,153,0.12);
+    padding: 2px 7px; border-radius: 999px; font-weight: 600;
+  }
+  .dur-pill.bad { color: var(--err); background: rgba(248,113,113,0.12); }
+  .rm-btn { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
+  .rm-btn:hover { color: var(--err); }
+
+  .preview-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .preview {
+    position: relative; width: 100%; max-width: 260px; aspect-ratio: 9 / 16;
+    background: radial-gradient(circle at 30% 25%, #3a3a59 0%, transparent 55%), linear-gradient(160deg, #232336, #0c0c14);
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--border);
+  }
+  .preview.light {
+    background: radial-gradient(circle at 30% 25%, #a1a1c2 0%, transparent 55%), linear-gradient(160deg, #747896, #32354a);
+  }
+  .cap {
+    position: absolute; left: 50%; transform: translateX(-50%); width: 88%;
+    text-align: center; background: transparent; padding: 0;
+    line-height: 1.25; font-weight: 900; word-break: break-word;
+  }
+  .cap span { display: inline-block; margin: 0 3px; transition: transform .15s ease, color .15s ease; }
+  .cap span.active-w { transform: scale(1.09); }
+  .cap.top { top: 11%; }
+  .cap.middle { top: 50%; transform: translate(-50%, -50%); }
+  .cap.bottom { bottom: 15%; }
+  .cap.outline span {
+    text-shadow:
+      -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000,
+      0 -2px 0 #000, 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000,
+      0 3px 6px rgba(0,0,0,0.7);
+  }
+
+  .status { font-size: 13.5px; min-height: 20px; color: var(--ok); }
+  .status.err { color: var(--err); }
+  .status.warn { color: var(--warn); }
+  .progress-wrap { display: none; margin-top: 10px; }
+  .bar { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.35s ease; }
+  .progress-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+  .results {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+    gap: 16px; margin-top: 14px;
+  }
+  .clip {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+  }
+  .clip video {
+    width: 100%; border-radius: 8px; background: #000; aspect-ratio: 9 / 16; object-fit: cover;
+  }
+  .clip-meta {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    margin-top: 8px; font-size: 12.5px;
+  }
+  .clip-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .clip a {
+    color: #fff; background: var(--accent); text-decoration: none;
+    font-weight: 600; font-size: 12px; padding: 6px 10px; border-radius: 7px;
+  }
+  .slot-pending {
+    border: 1px dashed var(--border); border-radius: 12px; padding: 12px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    aspect-ratio: 9 / 14; text-align: center; gap: 8px;
+    background: linear-gradient(110deg, #1a1a27 25%, #232336 45%, #1a1a27 65%);
+    background-size: 200% 100%;
+    animation: shimmer 1.8s infinite linear;
+  }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  .slot-spinner {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.12); border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .slot-title { font-size: 13px; font-weight: 700; }
+  .slot-stage { font-size: 12px; color: var(--warn); }
+  .slot-time { font-size: 11px; color: var(--muted); }
+
+  .muted { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .section-title {
+    margin: 18px 0 4px; padding-top: 14px; border-top: 1px solid var(--border);
+    font-size: 14px; font-weight: 700;
+  }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 13px; }
+  .switch { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .switch input { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+  .note {
+    margin-top: 12px; font-size: 11.5px; color: var(--muted);
+    border-top: 1px dashed var(--border); padding-top: 10px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>YT Clipper</h1>
+    <span class="badge">HD 1080×1920</span>
+    <span class="badge soft">Hinglish Multi-Colour</span>
+  </div>
+  <span class="badge soft">No Caption Background</span>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <div class="card-head">
+        <h2>Live Caption Preview</h2>
+        <button class="btn-sec" id="bgToggleBtn" type="button">Light/Dark Preview</button>
+      </div>
+      <div class="preview-wrap">
+        <div class="preview" id="previewBox">
+          <div class="cap bottom outline" id="capPreview"></div>
+        </div>
+        <p class="muted" style="text-align:center">No background box — active spoken word highlight hoga multi-colour combo mein!</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Clips Output (Live Rendering)</h2>
+        <button class="btn-sec" id="dlAllBtn" type="button" style="display:none">Download All</button>
+      </div>
+      <div class="status" id="status">Link paste karo, time aur Hinglish colour combo chuno, aur <b>Clips Banao</b> dabao.</div>
+      <div class="progress-wrap" id="progressWrap">
+        <div class="bar"><div id="barFill"></div></div>
+        <div class="progress-meta">
+          <span id="pctText">0%</span>
+          <button class="btn-sec btn-danger" id="cancelBtn" type="button" style="padding:4px 10px;font-size:11.5px">Cancel</button>
+        </div>
+      </div>
+      <div class="results" id="results"></div>
+      <p class="muted" id="audioTip" style="display:none;margin-top:10px">
+        🔊 Sound sunai na de toh video player ke mute icon ko check karo — ya clip <b>Download</b> karke / normal Chrome tab mein play karo.
+      </p>
+    </div>
+  </section>
+
+  <aside class="card">
+    <h2>1. Video &amp; Time</h2>
+
+    <label>YouTube link</label>
+    <div class="row-inline">
+      <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=...">
+      <button class="btn-sec" id="infoBtn" type="button">Info</button>
+    </div>
+    <div class="video-card" id="videoCard">
+      <img id="vThumb" alt="thumbnail">
+      <div class="video-meta">
+        <div class="video-title" id="vTitle"></div>
+        <div class="video-sub" id="vSub"></div>
+      </div>
+    </div>
+
+    <label>Clip Mode</label>
+    <div class="tabs">
+      <button class="tab active" type="button" data-mode="custom">Custom Time</button>
+      <button class="tab" type="button" data-mode="auto">Auto Clips</button>
+    </div>
+
+    <div id="customPanel">
+      <div class="ranges" id="ranges"></div>
+      <button class="btn-sec" id="addRangeBtn" type="button" style="width:100%;margin-top:8px">+ Add Another Clip Time</button>
+      <p class="muted">Format: <code>0:30</code>, <code>1:45</code>, <code>1:02:10</code> ya seconds (<code>90</code>).</p>
+    </div>
+
+    <div id="autoPanel" style="display:none">
+      <label>Clip duration <span class="value" id="clipLenVal">30 sec</span></label>
+      <input type="range" id="clipLen" min="5" max="180" step="5" value="30">
+      <div class="chips" id="lenChips" style="margin-top:6px">
+        <button class="chip" type="button" data-v="15">15s</button>
+        <button class="chip active" type="button" data-v="30">30s</button>
+        <button class="chip" type="button" data-v="45">45s</button>
+        <button class="chip" type="button" data-v="60">60s</button>
+        <button class="chip" type="button" data-v="90">90s</button>
+      </div>
+      <div class="row">
+        <div>
+          <label>Kitne clips <span class="value" id="countVal">3</span></label>
+          <input type="range" id="count" min="1" max="20" step="1" value="3">
+        </div>
+        <div>
+          <label>Start time (skip)</label>
+          <input type="text" id="skipTime" value="0:00" placeholder="0:00">
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title">2. Video Quality &amp; Framing</div>
+    <div class="row">
+      <div>
+        <label>Quality</label>
+        <select id="quality">
+          <option value="high" selected>High · 1080p (Mast)</option>
+          <option value="ultra">Ultra · 1440p/1080p</option>
+          <option value="balanced">Balanced · 1080p</option>
+          <option value="fast">Fast · 720p</option>
+        </select>
+      </div>
+      <div>
+        <label>Framing (9:16)</label>
+        <select id="framing">
+          <option value="crop" selected>Full Crop (Reels)</option>
+          <option value="blur">Blur BG Fit (Full View)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-title">3. Hinglish Captions &amp; Colours</div>
+    <div class="toggle-row">
+      <label class="switch" style="margin:0;color:var(--text)">
+        <input type="checkbox" id="captionsOn" checked>
+        Auto captions enable rakho
+      </label>
+      <label class="switch" style="margin:0;color:var(--text);font-size:12px">
+        <input type="checkbox" id="highlightOn" checked>
+        Word highlight
+      </label>
+    </div>
+
+    <div id="captionControls">
+      <div class="row">
+        <div>
+          <label>Caption Script</label>
+          <select id="script">
+            <option value="hinglish" selected>Hinglish (Roman Hindi)</option>
+            <option value="hindi">Hindi (Devanagari)</option>
+            <option value="english">English (Translate)</option>
+          </select>
+        </div>
+        <div>
+          <label>Video Bhasha</label>
+          <select id="lang">
+            <option value="">Auto Detect</option>
+            <option value="hi">Hindi / Hinglish</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+      </div>
+
+      <label>Multi-Colour Combo (No Background)</label>
+      <div class="combo-grid" id="comboGrid">
+        <button class="combo-btn active" type="button" data-combo="white_yellow">
+          <span class="combo-dots"><span class="dot" style="background:#fff"></span><span class="dot" style="background:#ffd60a"></span></span>
+          White + Yellow
+        </button>
+        <button class="combo-btn" type="button" data-combo="white_green">
+          <span class="combo-dots"><span class="dot" style="background:#fff"></span><span class="dot" style="background:#34d399"></span></span>
+          White + Green
+        </button>
+        <button class="combo-btn" type="button" data-combo="white_cyan">
+          <span class="combo-dots"><span class="dot" style="background:#fff"></span><span class="dot" style="background:#22d3ee"></span></span>
+          White + Cyan
+        </button>
+        <button class="combo-btn" type="button" data-combo="white_pink">
+          <span class="combo-dots"><span class="dot" style="background:#fff"></span><span class="dot" style="background:#ff4d8d"></span></span>
+          White + Pink
+        </button>
+        <button class="combo-btn" type="button" data-combo="yellow_white">
+          <span class="combo-dots"><span class="dot" style="background:#ffd60a"></span><span class="dot" style="background:#fff"></span></span>
+          Yellow + White
+        </button>
+        <button class="combo-btn" type="button" data-combo="rainbow">
+          <span class="combo-dots"><span class="dot" style="background:#ffd60a"></span><span class="dot" style="background:#22d3ee"></span><span class="dot" style="background:#ff4d8d"></span></span>
+          Rainbow Pop
+        </button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div>
+          <label style="margin:2px 0 4px">Custom Base</label>
+          <input type="color" id="baseColor" value="#ffffff">
+        </div>
+        <div>
+          <label style="margin:2px 0 4px">Custom Highlight</label>
+          <input type="color" id="accentColor" value="#ffd60a">
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>AI Model</label>
+          <select id="model">
+            <option value="tiny">Tiny (Render Free / Fastest)</option>
+            <option value="base">Base (Fast)</option>
+            <option value="small" selected>Small (Best Local)</option>
+            <option value="medium">Medium (Heavy Accurate)</option>
+          </select>
+        </div>
+        <div>
+          <label>Font</label>
+          <input type="text" id="font" value="Arial Black" list="fontList">
+          <datalist id="fontList">
+            <option value="Arial Black"><option value="Impact"><option value="Arial">
+            <option value="Trebuchet MS"><option value="Verdana"><option value="Nirmala UI">
+          </datalist>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Font size <span class="value" id="sizeVal">28 px</span></label>
+          <input type="range" id="size" min="16" max="54" step="1" value="28">
+        </div>
+        <div>
+          <label>Words / line <span class="value" id="maxWordsVal">4</span></label>
+          <input type="range" id="maxWords" min="2" max="6" step="1" value="4">
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Outline / Stroke</label>
+          <div class="chips" data-key="shadow">
+            <button class="chip active" type="button" data-v="on">On (Clean)</button>
+            <button class="chip" type="button" data-v="off">Off</button>
+          </div>
+        </div>
+        <div>
+          <label>Text case</label>
+          <div class="chips" data-key="upper">
+            <button class="chip active" type="button" data-v="no">Normal</button>
+            <button class="chip" type="button" data-v="yes">UPPER</button>
+          </div>
+        </div>
+      </div>
+
+      <label>Position</label>
+      <div class="chips" data-key="pos">
+        <button class="chip" type="button" data-v="top">Top</button>
+        <button class="chip" type="button" data-v="middle">Middle</button>
+        <button class="chip active" type="button" data-v="bottom">Bottom</button>
+      </div>
+    </div>
+
+    <button class="btn" id="startBtn" type="button">Clips Banao</button>
+    <div class="note">
+      Har clip render hote hi <b>turant screen par show aur play</b> hogi — saare clips ka wait nahi karna padega.
+    </div>
+  </aside>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const COMBOS = {
+    white_yellow: { base: "#ffffff", accent: "#ffd60a" },
+    white_green:  { base: "#ffffff", accent: "#34d399" },
+    white_cyan:   { base: "#ffffff", accent: "#22d3ee" },
+    white_pink:   { base: "#ffffff", accent: "#ff4d8d" },
+    yellow_white: { base: "#ffd60a", accent: "#ffffff" },
+    rainbow:      { base: "#ffffff", accent: "#ffd60a", palette: ["#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc"] },
+  };
+
+  const style = {
+    font: "Arial Black",
+    size: 28,
+    combo: "white_yellow",
+    color: "#ffffff",
+    accent_color: "#ffd60a",
+    bg: "none",
+    shadow: true,
+    pos: "bottom",
+    upper: false,
+    highlight: true,
+    max_words: 4,
+  };
+
+  let mode = "custom";
+  let videoDuration = 0;
+  let currentJobId = null;
+  let pollTimer = null;
+  let pollErrors = 0;
+  let lastClips = [];
+  let previewWordIdx = 0;
+  const renderedClipUrls = new Set();
+
+  // ---- time helpers ----
+  function parseTime(str) {
+    const s = String(str ?? "").trim();
+    if (!s) return null;
+    if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
+    const parts = s.split(":");
+    if (parts.length !== 2 && parts.length !== 3) return null;
+    const nums = parts.map(Number);
+    if (nums.some(n => !Number.isFinite(n) || n < 0)) return null;
+    return parts.length === 2 ? nums[0] * 60 + nums[1] : nums[0] * 3600 + nums[1] * 60 + nums[2];
+  }
+  function fmtTime(sec) {
+    const total = Math.max(0, Math.round(sec));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const p2 = n => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${p2(m)}:${p2(s)}` : `${m}:${p2(s)}`;
+  }
+
+  function setStatus(msg, kind = "ok") {
+    const el = $("status");
+    el.textContent = msg;
+    el.className = "status" + (kind === "err" ? " err" : kind === "warn" ? " warn" : "");
+  }
+
+  // ---- live preview animation ----
+  function activeCombo() {
+    if (style.combo === "custom") return { base: style.color, accent: style.accent_color, palette: null };
+    return COMBOS[style.combo] || COMBOS.white_yellow;
+  }
+
+  function refreshPreview() {
+    const p = $("capPreview");
+    const sc = $("script").value;
+    const sampleWords = sc === "hindi"
+      ? ["यहाँ", "मत", "रोको!"]
+      : sc === "english"
+        ? ["Don't", "stop", "here!"]
+        : ["yahan", "mat", "roko!"];
+    const c = activeCombo();
+
+    p.className = "cap " + style.pos + (style.shadow ? " outline" : "");
+    p.style.fontFamily = sc === "hindi" ? "Nirmala UI, Noto Sans Devanagari, sans-serif" : style.font;
+    p.style.fontSize = (style.size * 0.72) + "px";
+    p.innerHTML = "";
+
+    sampleWords.forEach((w, idx) => {
+      const sp = document.createElement("span");
+      sp.textContent = style.upper ? w.toUpperCase() : w;
+      if (style.highlight && idx === previewWordIdx % sampleWords.length) {
+        sp.style.color = c.palette ? c.palette[idx % c.palette.length] : c.accent;
+        sp.className = "active-w";
+      } else {
+        sp.style.color = c.palette ? c.palette[idx % c.palette.length] : c.base;
+      }
+      p.appendChild(sp);
+    });
+  }
+  setInterval(() => { previewWordIdx += 1; refreshPreview(); }, 650);
+  refreshPreview();
+
+  // ---- preview backdrop toggle ----
+  $("bgToggleBtn").onclick = () => $("previewBox").classList.toggle("light");
+
+  // ---- mode tabs ----
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      mode = btn.dataset.mode;
+      $("customPanel").style.display = mode === "custom" ? "block" : "none";
+      $("autoPanel").style.display = mode === "auto" ? "block" : "none";
+    };
+  });
+
+  // ---- custom ranges ----
+  const rangesEl = $("ranges");
+  function updateRangeRow(row, changed) {
+    const sIn = row.querySelector(".r-start");
+    const eIn = row.querySelector(".r-end");
+    const dIn = row.querySelector(".r-dur");
+    const pill = row.querySelector(".dur-pill");
+    let s = parseTime(sIn.value);
+    let e = parseTime(eIn.value);
+    let d = parseTime(dIn.value);
+
+    if ((changed === "dur" || changed === "start") && s !== null && d !== null && d > 0) {
+      e = s + d;
+      eIn.value = fmtTime(e);
+    } else if (s !== null && e !== null && e > s) {
+      d = e - s;
+      dIn.value = Math.round(d);
+    }
+    if (s === null || e === null || e <= s) {
+      pill.textContent = "Invalid"; pill.classList.add("bad");
+    } else if (videoDuration > 0 && s >= videoDuration) {
+      pill.textContent = "Out of video"; pill.classList.add("bad");
+    } else {
+      const len = Math.round((videoDuration > 0 ? Math.min(e, videoDuration) : e) - s);
+      pill.textContent = len < 2 ? "Min 2s" : `${len}s`;
+      pill.classList.toggle("bad", len < 2);
+    }
+  }
+  function renumberRanges() {
+    rangesEl.querySelectorAll(".range-row").forEach((r, i) => {
+      r.querySelector(".r-title").textContent = `Clip ${i + 1}`;
+      r.querySelector(".rm-btn").style.visibility = rangesEl.children.length > 1 ? "visible" : "hidden";
+    });
+  }
+  function addRange(startVal = "0:00", endVal = "0:30", durVal = 30) {
+    if (rangesEl.children.length >= 20) return;
+    const row = document.createElement("div");
+    row.className = "range-row";
+    row.innerHTML = `
+      <div class="range-head">
+        <span class="r-title">Clip</span>
+        <div class="row-inline" style="gap:6px">
+          <span class="dur-pill">${durVal}s</span>
+          <button class="rm-btn" type="button" title="Remove">✕</button>
+        </div>
+      </div>
+      <div class="range-grid">
+        <div><label>Start</label><input class="r-start" type="text" value="${startVal}" placeholder="0:00"></div>
+        <div><label>End</label><input class="r-end" type="text" value="${endVal}" placeholder="0:30"></div>
+        <div><label>Sec</label><input class="r-dur" type="number" min="2" max="300" value="${durVal}"></div>
+      </div>`;
+    row.querySelector(".r-start").oninput = () => updateRangeRow(row, "start");
+    row.querySelector(".r-end").oninput = () => updateRangeRow(row, "end");
+    row.querySelector(".r-dur").oninput = () => updateRangeRow(row, "dur");
+    row.querySelector(".rm-btn").onclick = () => { row.remove(); renumberRanges(); };
+    rangesEl.appendChild(row);
+    updateRangeRow(row, "end");
+    renumberRanges();
+  }
+  addRange("0:00", "0:30", 30);
+
+  $("addRangeBtn").onclick = () => {
+    const rows = rangesEl.querySelectorAll(".range-row");
+    const last = rows[rows.length - 1];
+    const prevEnd = last ? (parseTime(last.querySelector(".r-end").value) || 0) : 0;
+    const dur = last ? (Number(last.querySelector(".r-dur").value) || 30) : 30;
+    addRange(fmtTime(prevEnd), fmtTime(prevEnd + dur), dur);
+  };
+
+  // ---- video info fetch ----
+  async function fetchInfo() {
+    const url = $("url").value.trim();
+    if (!url) return setStatus("Pehle YouTube link daalo", "err");
+    $("infoBtn").disabled = true; $("infoBtn").textContent = "...";
+    try {
+      const r = await fetch(`/api/info?url=${encodeURIComponent(url)}`);
+      const d = await r.json();
+      if (!r.ok) {
+        $("videoCard").classList.remove("show");
+        setStatus(d.error || "Video info nahi mil payi", "err");
+        return;
+      }
+      videoDuration = d.duration || 0;
+      $("vThumb").src = d.thumbnail || "";
+      $("vTitle").textContent = d.title || "YouTube Video";
+      $("vSub").textContent = [d.uploader, `Length: ${d.duration_str}`, d.max_height ? `${d.max_height}p max` : ""].filter(Boolean).join(" · ");
+      $("videoCard").classList.add("show");
+      rangesEl.querySelectorAll(".range-row").forEach(row => updateRangeRow(row, "end"));
+      setStatus(d.is_live ? "Ye live stream hai; khatam hone ke baad clip banao." : `Video mil gaya! Length: ${d.duration_str}`, d.is_live ? "warn" : "ok");
+    } catch {
+      setStatus("Server se connect nahi ho paya.", "err");
+    } finally {
+      $("infoBtn").disabled = false; $("infoBtn").textContent = "Info";
+    }
+  }
+  $("infoBtn").onclick = fetchInfo;
+  $("url").addEventListener("paste", () => setTimeout(() => {
+    if (/youtube\.com|youtu\.be/.test($("url").value)) fetchInfo();
+  }, 150));
+
+  // ---- colour combos ----
+  $("comboGrid").querySelectorAll(".combo-btn").forEach(btn => {
+    btn.onclick = () => {
+      $("comboGrid").querySelectorAll(".combo-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      style.combo = btn.dataset.combo;
+      const c = COMBOS[style.combo];
+      if (c) {
+        style.color = c.base; style.accent_color = c.accent;
+        $("baseColor").value = c.base; $("accentColor").value = c.accent;
+      }
+      refreshPreview();
+    };
+  });
+  function pickCustomColor() {
+    $("comboGrid").querySelectorAll(".combo-btn").forEach(b => b.classList.remove("active"));
+    style.combo = "custom";
+    style.color = $("baseColor").value;
+    style.accent_color = $("accentColor").value;
+    refreshPreview();
+  }
+  $("baseColor").oninput = pickCustomColor;
+  $("accentColor").oninput = pickCustomColor;
+
+  // ---- chips & inputs ----
+  function bindChips(container, onPick) {
+    container.querySelectorAll(".chip").forEach(btn => btn.onclick = () => {
+      container.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      onPick(btn.dataset.v);
+    });
+  }
+  bindChips(document.querySelector('[data-key="shadow"]'), v => { style.shadow = v === "on"; refreshPreview(); });
+  bindChips(document.querySelector('[data-key="pos"]'), v => { style.pos = v; refreshPreview(); });
+  bindChips(document.querySelector('[data-key="upper"]'), v => { style.upper = v === "yes"; refreshPreview(); });
+  bindChips($("lenChips"), v => setLen(Number(v)));
+
+  function setLen(v) {
+    $("clipLen").value = v; $("clipLenVal").textContent = v + " sec";
+    $("lenChips").querySelectorAll(".chip").forEach(c => c.classList.toggle("active", Number(c.dataset.v) === v));
+  }
+  $("clipLen").oninput = e => setLen(Number(e.target.value));
+  $("count").oninput = e => $("countVal").textContent = e.target.value;
+  $("maxWords").oninput = e => { style.max_words = Number(e.target.value); $("maxWordsVal").textContent = e.target.value; refreshPreview(); };
+  $("font").oninput = () => { style.font = $("font").value; refreshPreview(); };
+  $("size").oninput = e => { style.size = Number(e.target.value); $("sizeVal").textContent = e.target.value + " px"; refreshPreview(); };
+  $("script").onchange = () => refreshPreview();
+  $("highlightOn").onchange = () => { style.highlight = $("highlightOn").checked; refreshPreview(); };
+  $("captionsOn").onchange = () => {
+    const on = $("captionsOn").checked;
+    $("captionControls").style.opacity = on ? "1" : "0.4";
+    $("captionControls").style.pointerEvents = on ? "auto" : "none";
+    $("capPreview").style.display = on ? "block" : "none";
+  };
+
+  // ---- live incremental clip slots (never interrupts playing videos!) ----
+  const STAGE_TEXT = {
+    queued: "Queue mein...",
+    transcribing: "Hinglish captions ban rahi hain...",
+    rendering: "HD 9:16 render ho raha hai...",
+  };
+
+  function syncSlotsAndClips(slots, clips) {
+    const resEl = $("results");
+    lastClips = clips || [];
+    const doneByIdx = new Map(lastClips.map(c => [c.index || Number(c.name.match(/\d+/)?.[0] || 0), c]));
+
+    // Ensure a wrapper element exists per slot index
+    const list = (slots && slots.length) ? slots : lastClips.map((c, i) => ({ index: c.index || i + 1, start: c.start, end: c.end, duration: c.duration, status: "done" }));
+
+    list.forEach(slot => {
+      const idx = slot.index;
+      const slotId = `slot-card-${idx}`;
+      let el = document.getElementById(slotId);
+      const finished = doneByIdx.get(idx);
+
+      if (finished) {
+        if (!renderedClipUrls.has(finished.url)) {
+          renderedClipUrls.add(finished.url);
+          if (!el) {
+            el = document.createElement("div");
+            el.id = slotId;
+            resEl.appendChild(el);
+          }
+          el.className = "clip";
+          const audioBadge = finished.has_audio ? "🔊 Audio" : "🔇 Silent";
+          el.innerHTML = `
+            <video controls preload="metadata" playsinline src="${finished.url}"></video>
+            <div class="clip-meta">
+              <div>
+                <strong>Clip ${idx} · ${finished.start} → ${finished.end}</strong>
+                <div class="clip-sub">${finished.duration} · ${finished.resolution} · ${finished.size_mb} MB · ${audioBadge}</div>
+              </div>
+              <a href="${finished.url}" download="clip_${idx}.mp4">Download</a>
+            </div>`;
+          const vid = el.querySelector("video");
+          if (vid) { vid.muted = false; vid.volume = 1.0; }
+          $("audioTip").style.display = "block";
+        }
+      } else {
+        if (!el) {
+          el = document.createElement("div");
+          el.id = slotId;
+          resEl.appendChild(el);
+        }
+        el.className = "slot-pending";
+        el.innerHTML = `
+          <div class="slot-spinner"></div>
+          <div class="slot-title">Clip ${idx}</div>
+          <div class="slot-stage">${STAGE_TEXT[slot.status] || "Processing..."}</div>
+          <div class="slot-time">${slot.start} → ${slot.end} (${slot.duration})</div>`;
+      }
+    });
+
+    $("dlAllBtn").style.display = lastClips.length > 1 ? "inline-block" : "none";
+  }
+
+  // ---- start / cancel / poll ----
+  function setBusy(busy) {
+    $("startBtn").disabled = busy;
+    $("progressWrap").style.display = busy ? "block" : "none";
+    $("cancelBtn").disabled = false;
+  }
+
+  $("startBtn").onclick = async () => {
+    const url = $("url").value.trim();
+    if (!url) return setStatus("YouTube link daalo", "err");
+
+    const payload = {
+      url,
+      mode,
+      quality: $("quality").value,
+      framing: $("framing").value,
+      script: $("script").value,
+      language: $("lang").value,
+      model: $("model").value,
+      captions_on: $("captionsOn").checked,
+      style: {
+        ...style,
+        bg: "none",
+        font: $("font").value.trim() || "Arial Black",
+        size: Number($("size").value),
+        max_words: Number($("maxWords").value),
+      },
+    };
+
+    if (mode === "custom") {
+      const ranges = [];
+      for (const [i, row] of [...rangesEl.querySelectorAll(".range-row")].entries()) {
+        const s = parseTime(row.querySelector(".r-start").value);
+        const e = parseTime(row.querySelector(".r-end").value);
+        if (s === null || e === null || e <= s || e - s < 2) {
+          return setStatus(`Clip ${i + 1} ka start/end time sahi set karo (min 2s).`, "err");
+        }
+        ranges.push({ start: s, end: e });
+      }
+      payload.ranges = ranges;
+    } else {
+      const skip = parseTime($("skipTime").value);
+      if (skip === null) return setStatus("Start skip time sahi daalo (jaise 0:00 ya 1:30)", "err");
+      payload.clip_len = Number($("clipLen").value);
+      payload.count = Number($("count").value);
+      payload.skip = skip;
+    }
+
+    setBusy(true);
+    $("results").innerHTML = "";
+    renderedClipUrls.clear();
+    lastClips = [];
+    $("dlAllBtn").style.display = "none";
+    $("audioTip").style.display = "none";
+    $("barFill").style.width = "3%";
+    $("pctText").textContent = "3%";
+    setStatus("Job shuru ho raha hai...");
+
+    try {
+      const r = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        setStatus(d.error || "Request fail ho gayi", "err");
+        setBusy(false);
+        return;
+      }
+      currentJobId = d.id;
+      pollErrors = 0;
+      poll(d.id);
+    } catch {
+      setStatus("Server se connect nahi ho paya.", "err");
+      setBusy(false);
+    }
+  };
+
+  $("cancelBtn").onclick = async () => {
+    if (!currentJobId) return;
+    $("cancelBtn").disabled = true;
+    setStatus("Job cancel ho raha hai...", "warn");
+    try { await fetch(`/api/jobs/${currentJobId}/cancel`, { method: "POST" }); } catch {}
+  };
+
+  function poll(id) {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/jobs/${id}`);
+        if (!r.ok) throw new Error("poll failed");
+        const j = await r.json();
+        pollErrors = 0;
+
+        const pct = Math.max(0, Math.min(100, j.progress || 0));
+        $("barFill").style.width = pct + "%";
+        $("pctText").textContent = pct + "%";
+        syncSlotsAndClips(j.slots, j.clips);
+
+        if (j.status === "done") {
+          clearInterval(pollTimer);
+          setBusy(false);
+          setStatus(j.message);
+        } else if (j.status === "error") {
+          clearInterval(pollTimer);
+          setBusy(false);
+          setStatus(j.message || "Error aa gaya", "err");
+        } else if (j.status === "cancelled") {
+          clearInterval(pollTimer);
+          setBusy(false);
+          setStatus(j.message || "Job cancel kar diya gaya.", "warn");
+        } else {
+          setStatus(j.message || "Processing...");
+        }
+      } catch {
+        pollErrors += 1;
+        if (pollErrors >= 6) {
+          clearInterval(pollTimer);
+          setBusy(false);
+          setStatus("Server connection toot gaya. Page refresh karo.", "err");
+        }
+      }
+    }, 1200);
+  }
+
+  $("dlAllBtn").onclick = () => {
+    lastClips.forEach((c, i) => {
+      setTimeout(() => {
+        const a = document.createElement("a");
+        a.href = c.url;
+        a.download = `clip_${i + 1}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, i * 350);
+    });
+  };
+})();
+</script>
+</body>
+</html>

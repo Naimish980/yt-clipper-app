@@ -1,0 +1,1010 @@
+"""
+YT Clipper - High-quality 9:16 Shorts generator with:
+  - Hinglish (Roman Hindi) auto-captions with multi-colour word highlight combos (NO background box!)
+  - Live incremental clip delivery (each clip shows & plays as soon as it finishes rendering)
+  - Full custom Start / End / Duration controls + Auto Clips mode
+  - Aspect-safe 1080x1920 H.264 CRF 18 + synced 48kHz stereo AAC audio
+  - Render.com cloud deployment ready (Dockerfile + render.yaml + /healthz)
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+import wave
+
+import numpy as np
+
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+from flask import Flask, jsonify, request, send_from_directory
+import yt_dlp
+from faster_whisper import WhisperModel
+
+from hinglish import to_hinglish
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.path.join(BASE, "outputs")
+os.makedirs(OUT_DIR, exist_ok=True)
+
+app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="")
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+PIPE_LOCK = threading.Lock()
+_model = None
+_model_name = None
+_model_lock = threading.Lock()
+
+YT_RE = re.compile(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([A-Za-z0-9_-]{11})")
+JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
+CLIP_NAME_RE = re.compile(r"^clip_\d{1,3}\.mp4$")
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+QUALITY_PRESETS = {
+    "ultra": {"height": 1440, "crf": "16", "preset": "medium", "audio_br": "256k"},
+    "high": {"height": 1080, "crf": "18", "preset": "medium", "audio_br": "192k"},
+    "balanced": {"height": 1080, "crf": "21", "preset": "fast", "audio_br": "160k"},
+    "fast": {"height": 720, "crf": "22", "preset": "veryfast", "audio_br": "128k"},
+}
+
+COLOUR_COMBOS = {
+    "white_yellow": {"base": "#ffffff", "accent": "#ffd60a"},
+    "white_green": {"base": "#ffffff", "accent": "#34d399"},
+    "white_cyan": {"base": "#ffffff", "accent": "#22d3ee"},
+    "white_pink": {"base": "#ffffff", "accent": "#ff4d8d"},
+    "yellow_white": {"base": "#ffd60a", "accent": "#ffffff"},
+    "rainbow": {"base": "#ffffff", "accent": "#ffd60a", "palette": [
+        "#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc",
+    ]},
+}
+
+ALLOWED_MODELS = {"tiny", "base", "small", "medium"}
+MAX_JOB_AGE_SEC = 2 * 3600  # auto-cleanup old cloud jobs after 2h
+
+
+# ---------------------------------------------------------------- helpers
+
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def valid_url(url):
+    return bool(YT_RE.search(url or ""))
+
+
+def normalize_yt_url(url):
+    m = YT_RE.search(url or "")
+    if not m:
+        return (url or "").strip()
+    return f"https://www.youtube.com/watch?v={m.group(1)}"
+
+
+def parse_time_sec(val):
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return float(val) if val >= 0 else None
+    s = str(val).strip()
+    if not s:
+        return None
+    if re.fullmatch(r"\d+(?:\.\d+)?", s):
+        return float(s)
+    parts = s.split(":")
+    if len(parts) not in (2, 3):
+        return None
+    try:
+        nums = [float(p) for p in parts]
+    except ValueError:
+        return None
+    if any(n < 0 for n in nums):
+        return None
+    if len(nums) == 2:
+        return nums[0] * 60 + nums[1]
+    return nums[0] * 3600 + nums[1] * 60 + nums[2]
+
+
+def fmt_time(sec):
+    total = max(0, int(round(sec)))
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    if h > 0:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m}:{s:02d}"
+
+
+def hex_to_ass(hex_color, alpha=0):
+    c = (hex_color or "").strip()
+    if not HEX_RE.match(c):
+        c = "#ffffff"
+    r, g, b = c[1:3], c[3:5], c[5:7]
+    return f"&H{alpha:02X}{b.upper()}{g.upper()}{r.upper()}"
+
+
+def hex_to_ass_bgr(hex_color):
+    """Inline ASS \\c tag format: &HBBGGRR& (no alpha)."""
+    c = (hex_color or "").strip()
+    if not HEX_RE.match(c):
+        c = "#ffd60a"
+    r, g, b = c[1:3], c[3:5], c[5:7]
+    return f"&H{b.upper()}{g.upper()}{r.upper()}&"
+
+
+def ass_time(sec):
+    sec = max(0.0, float(sec))
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = sec % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+def safe_font(name, script="hinglish"):
+    cleaned = re.sub(r"[\r\n,;{}]", " ", (name or "")).strip()
+    if script == "hindi":
+        # Avoid broken dotted circles when Devanagari is rendered with Latin-only fonts
+        if not cleaned or cleaned.lower() in ("arial black", "impact", "arial", "verdana"):
+            return "Nirmala UI" if os.name == "nt" else "Noto Sans Devanagari"
+    return cleaned or "Arial Black"
+
+
+def clean_ass_text(text):
+    return (
+        (text or "")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("\\", "/")
+        .replace("{", "(")
+        .replace("}", ")")
+        .strip()
+    )
+
+
+def friendly_yt_error(exc):
+    msg = str(exc or "")
+    low = msg.lower()
+    if "403" in low or "forbidden" in low:
+        return "YouTube ne download temporarily block kiya (HTTP 403). Dobara try karo ya thodi der baad retry karo."
+    if "private video" in low:
+        return "Ye video private hai, download nahi ho sakti."
+    if "unavailable" in low or "removed" in low:
+        return "Ye video available nahi hai ya delete ho chuki hai."
+    if "sign in" in low or "age" in low or "confirm you're not a bot" in low:
+        return "YouTube verification / login maang raha hai is video ya server IP par."
+    if "live" in low and "ended" not in low:
+        return "Live stream abhi chal rahi hai; stream khatam hone ke baad clip banao."
+    if "timed out" in low or "connection" in low or "network" in low:
+        return "Internet connection slow ya break ho gaya. Dobara try karo."
+    return f"Video download error: {msg.splitlines()[-1][:220]}" if msg else "Video download nahi ho paya."
+
+
+def is_cancelled(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        return bool(job and job.get("cancel_requested"))
+
+
+def update_job(job_id, **kw):
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id].update(kw)
+
+
+def update_slot(job_id, idx, **kw):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            return
+        for slot in job.get("slots", []):
+            if slot["index"] == idx:
+                slot.update(kw)
+                break
+
+
+def prune_old_jobs():
+    now = time.time()
+    stale = []
+    with JOBS_LOCK:
+        for jid, j in list(JOBS.items()):
+            if now - j.get("created_at", now) > MAX_JOB_AGE_SEC and j.get("status") in ("done", "error", "cancelled"):
+                stale.append(jid)
+                del JOBS[jid]
+    for jid in stale:
+        shutil.rmtree(os.path.join(OUT_DIR, jid), ignore_errors=True)
+
+
+def default_model_name():
+    env = (os.environ.get("WHISPER_MODEL") or "").strip().lower()
+    if env in ALLOWED_MODELS:
+        return env
+    # Render free tier has 512MB RAM -> default to tiny so it doesn't OOM
+    if os.environ.get("RENDER"):
+        return "tiny"
+    return "small"
+
+
+def get_model(requested=None, job_id=None):
+    global _model, _model_name
+    size = (requested or default_model_name()).strip().lower()
+    if size not in ALLOWED_MODELS:
+        size = default_model_name()
+    with _model_lock:
+        if _model is None or _model_name != size:
+            if job_id:
+                update_job(
+                    job_id,
+                    status="loading_model",
+                    message=f"Speech model '{size}' load ho raha hai...",
+                )
+            _model = WhisperModel(size, device="auto", compute_type="int8")
+            _model_name = size
+    return _model
+
+
+def probe_media(path):
+    cmd = [
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration:stream=codec_type,width,height",
+        "-of", "json",
+        path,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    data = {"duration": 0.0, "width": 0, "height": 0, "has_audio": False}
+    if res.returncode != 0 or not res.stdout.strip():
+        return data
+    try:
+        info = json.loads(res.stdout)
+        fmt = info.get("format") or {}
+        if fmt.get("duration"):
+            data["duration"] = float(fmt["duration"])
+        for st in info.get("streams") or []:
+            if st.get("codec_type") == "video" and data["width"] == 0:
+                data["width"] = int(st.get("width") or 0)
+                data["height"] = int(st.get("height") or 0)
+            elif st.get("codec_type") == "audio":
+                data["has_audio"] = True
+    except (ValueError, TypeError, KeyError):
+        pass
+    return data
+
+
+def plan_auto_clips(total, count, length, skip):
+    if skip >= total:
+        return []
+    usable = total - skip
+    if usable < 2:
+        return []
+    if usable < length:
+        return [(round(skip, 2), round(total, 2))]
+    count = max(1, min(count, int(usable // length)))
+    gap = (usable - length * count) / (count - 1) if count > 1 else 0
+    clips, cur = [], float(skip)
+    for _ in range(count):
+        if cur + length > total + 0.05:
+            break
+        end = min(total, cur + length)
+        clips.append((round(cur, 2), round(end, 2)))
+        cur += length + gap
+    return clips
+
+
+def sanitize_custom_ranges(ranges, total):
+    cleaned = []
+    for r in ranges:
+        s = float(r["start"])
+        e = float(r["end"])
+        if s >= total:
+            continue
+        s = max(0.0, s)
+        e = min(total, e)
+        if e - s < 1.0:
+            continue
+        cleaned.append((round(s, 2), round(e, 2)))
+    return cleaned
+
+
+def chunk_words(words, max_words=4, max_chars=26, max_gap=0.75, max_dur=2.6):
+    max_words = int(clamp(max_words, 1, 8))
+    chunks, cur = [], []
+    cur_len = 0
+    for w in words:
+        wt = (w["text"] or "").strip()
+        if not wt:
+            continue
+        add_len = len(wt) + (1 if cur else 0)
+        if cur and (
+            len(cur) >= max_words
+            or cur_len + add_len > max_chars
+            or w["start"] - cur[-1]["end"] > max_gap
+            or w["end"] - cur[0]["start"] > max_dur
+        ):
+            chunks.append(cur)
+            cur = []
+            cur_len = 0
+        cur.append(w)
+        cur_len += add_len
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def resolve_combo(style):
+    combo_key = (style.get("combo") or "white_yellow").strip().lower()
+    if combo_key == "custom":
+        base = style.get("color") or "#ffffff"
+        accent = style.get("accent_color") or "#ffd60a"
+        return base, accent, None
+    c = COLOUR_COMBOS.get(combo_key, COLOUR_COMBOS["white_yellow"])
+    return c["base"], c["accent"], c.get("palette")
+
+
+def build_ass(chunks, style, clip_length, script="hinglish"):
+    """
+    Renders pure-transparent (NO background box) ASS captions with multi-colour
+    active-word highlighting (viral Shorts/Reels karaoke style).
+    """
+    font = safe_font(style.get("font") or "Arial Black", script=script)
+    size = int(clamp(int(style.get("size", 28)), 12, 72) * 3)
+    base_hex, accent_hex, rainbow = resolve_combo(style)
+    primary = hex_to_ass(base_hex, alpha=0)
+    base_tag = hex_to_ass_bgr(base_hex)
+    shadow_on = bool(style.get("shadow", True))
+    pos = (style.get("pos") or "bottom").strip().lower()
+    upper = bool(style.get("upper", False))
+    highlight_on = bool(style.get("highlight", True))
+
+    # Strictly ZERO background box (BorderStyle=1)
+    border_style = 1
+    outline_col = "&H00000000"
+    if shadow_on:
+        outline = 5
+        shadow = 2
+        back_col = "&H80000000"  # soft drop shadow only (NOT a box)
+    else:
+        outline = 0
+        shadow = 0
+        back_col = "&HFF000000"
+
+    alignment, margin_v = {
+        "top": (8, 220),
+        "middle": (5, 0),
+        "bottom": (2, 320),
+    }.get(pos, (2, 320))
+
+    header = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1080\n"
+        "PlayResY: 1920\n"
+        "WrapStyle: 0\n"
+        "ScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Default,{font},{size},{primary},&H000000FF,{outline_col},{back_col},"
+        f"-1,0,0,0,100,100,1,0,{border_style},{outline},{shadow},{alignment},80,80,{margin_v},1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+
+    lines = []
+    prev_end = 0.0
+    word_counter = 0
+
+    for chunk in chunks:
+        if not chunk:
+            continue
+        c_start = max(prev_end, max(0.0, float(chunk[0]["start"])))
+        c_end = min(clip_length, max(c_start + 0.35, float(chunk[-1]["end"])))
+        if c_end <= c_start:
+            continue
+
+        texts = [clean_ass_text(w["text"]) for w in chunk]
+        if upper:
+            texts = [t.upper() for t in texts]
+        if not any(texts):
+            continue
+
+        if not highlight_on or len(chunk) == 1:
+            hi_hex = rainbow[word_counter % len(rainbow)] if rainbow else accent_hex
+            word_counter += 1
+            if rainbow:
+                rendered = []
+                for idx, t in enumerate(texts):
+                    col = hex_to_ass_bgr(rainbow[(word_counter + idx) % len(rainbow)])
+                    rendered.append(f"{{\\c{col}}}{t}")
+                line_txt = " ".join(rendered)
+            elif highlight_on:
+                line_txt = f"{{\\c{hex_to_ass_bgr(hi_hex)}}}{' '.join(texts)}"
+            else:
+                line_txt = " ".join(texts)
+            lines.append(f"Dialogue: 0,{ass_time(c_start)},{ass_time(c_end)},Default,,0,0,0,,{line_txt}")
+            prev_end = c_end
+            continue
+
+        # Multi-colour active word highlight: emit one sub-event per spoken word in the chunk
+        for i, w in enumerate(chunk):
+            ws = c_start if i == 0 else max(c_start, min(c_end - 0.05, float(w["start"])))
+            if i < len(chunk) - 1:
+                nxt_start = float(chunk[i + 1]["start"])
+                we = max(ws + 0.08, min(c_end, nxt_start))
+            else:
+                we = c_end
+            if we <= ws:
+                continue
+
+            parts = []
+            for j, t in enumerate(texts):
+                if j == i:
+                    hi_hex = rainbow[(word_counter + i) % len(rainbow)] if rainbow else accent_hex
+                    hi_tag = hex_to_ass_bgr(hi_hex)
+                    # Bright accent colour + subtle pop scale on active spoken word
+                    parts.append(f"{{\\c{hi_tag}\\fscx108\\fscy108}}{t}{{\\c{base_tag}\\fscx100\\fscy100}}")
+                else:
+                    parts.append(t)
+            lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{' '.join(parts)}")
+        word_counter += len(chunk)
+        prev_end = c_end
+
+    return header + "\n".join(lines) + "\n"
+
+
+def cleanup_temp(job_dir, keep_clips=True):
+    if not os.path.isdir(job_dir):
+        return
+    for name in os.listdir(job_dir):
+        full = os.path.join(job_dir, name)
+        if keep_clips and CLIP_NAME_RE.match(name):
+            continue
+        try:
+            if os.path.isdir(full):
+                shutil.rmtree(full, ignore_errors=True)
+            else:
+                os.remove(full)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- pipeline
+
+def _clean_partial_sources(job_dir):
+    for p in glob.glob(os.path.join(job_dir, "source*")):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def download_video(url, job_dir, quality_key, job_id):
+    q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
+    h = q["height"]
+    norm_url = normalize_yt_url(url)
+
+    format_attempts = [
+        f"bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b",
+        f"bv*[height<={h}]+ba/b[height<={h}]/b",
+        "b[ext=mp4]/b",
+    ]
+
+    last_err = None
+    for attempt, fmt in enumerate(format_attempts, 1):
+        if is_cancelled(job_id):
+            raise RuntimeError("Job cancel kar diya gaya.")
+        if attempt > 1:
+            _clean_partial_sources(job_dir)
+            update_job(
+                job_id,
+                status="downloading",
+                progress=5,
+                message=f"Download retry ho raha hai ({attempt}/{len(format_attempts)})...",
+            )
+
+        def hook(d):
+            if is_cancelled(job_id):
+                raise RuntimeError("Job cancel kar diya gaya.")
+            st = d.get("status")
+            if st == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                got = d.get("downloaded_bytes") or 0
+                if total > 0:
+                    pct = int(clamp((got / total) * 100, 0, 100))
+                    update_job(
+                        job_id,
+                        status="downloading",
+                        progress=5 + int(pct * 0.30),
+                        message=f"Video download ho raha hai... {pct}%",
+                    )
+            elif st == "finished":
+                update_job(job_id, status="downloading", progress=36, message="Video & audio merge ho raha hai...")
+
+        opts = {
+            "format": fmt,
+            "merge_output_format": "mp4",
+            "outtmpl": os.path.join(job_dir, "source.%(ext)s"),
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "retries": 5,
+            "fragment_retries": 5,
+            "extractor_retries": 3,
+            "file_access_retries": 3,
+            "socket_timeout": 30,
+            "progress_hooks": [hook],
+        }
+
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(norm_url, download=True)
+            path = None
+            req = info.get("requested_downloads") or []
+            if req and req[0].get("filepath") and os.path.exists(req[0]["filepath"]):
+                path = req[0]["filepath"]
+            if not path:
+                cand = os.path.splitext(ydl.prepare_filename(info))[0] + ".mp4"
+                if os.path.exists(cand):
+                    path = cand
+            if not path:
+                files = [
+                    p for p in glob.glob(os.path.join(job_dir, "source.*"))
+                    if not p.endswith((".part", ".ytdl", ".temp"))
+                ]
+                if files:
+                    path = max(files, key=os.path.getsize)
+            if path and os.path.exists(path) and os.path.getsize(path) > 0:
+                media = probe_media(path)
+                duration = media["duration"] or float(info.get("duration") or 0)
+                if duration > 0:
+                    return path, duration, media
+            last_err = RuntimeError("Downloaded file empty ya invalid mili.")
+        except Exception as exc:  # noqa: BLE001
+            if is_cancelled(job_id):
+                raise RuntimeError("Job cancel kar diya gaya.")
+            last_err = exc
+            low = str(exc).lower()
+            if any(k in low for k in ("private video", "unavailable", "removed", "age", "sign in")):
+                break
+
+    raise RuntimeError(friendly_yt_error(last_err))
+
+
+def extract_clip_audio(src, wav_path, start, length):
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-ss", f"{start:.3f}",
+        "-i", src,
+        "-t", f"{length:.3f}",
+        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+        wav_path,
+    ]
+    subprocess.run(cmd, check=True, capture_output=True)
+
+
+def load_wav_float32(wav_path):
+    """Reads 16kHz mono 16-bit PCM WAV directly into float32 numpy array (bypasses PyAV)."""
+    with wave.open(wav_path, "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+    if not raw:
+        return np.zeros(0, dtype=np.float32)
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
+    audio = load_wav_float32(wav_path)
+    if audio.size < 1600:
+        return []
+    model = get_model(model_name, job_id=job_id)
+
+    task = "translate" if script == "english" else "transcribe"
+    segments, _info = model.transcribe(
+        audio,
+        language=language or None,
+        task=task,
+        word_timestamps=True,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 450},
+    )
+
+    words = []
+    for seg in segments:
+        for w in seg.words or []:
+            txt = (w.word or "").strip()
+            if not txt:
+                continue
+            if script == "hinglish":
+                txt = to_hinglish(txt)
+            if not txt:
+                continue
+            words.append({
+                "start": float(w.start),
+                "end": float(w.end),
+                "text": txt,
+            })
+    return words
+
+
+def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script):
+    length = max(0.5, end - start)
+    q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
+    max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
+
+    chunks = chunk_words(words, max_words=max_words)
+    ass_name = f"captions_{os.path.splitext(name)[0]}.ass"
+    ass_path = os.path.join(job_dir, ass_name)
+    has_subs = bool(chunks)
+    if has_subs:
+        with open(ass_path, "w", encoding="utf-8-sig") as f:
+            f.write(build_ass(chunks, style, length, script=script))
+
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-ss", f"{start:.3f}",
+        "-i", src,
+        "-t", f"{length:.3f}",
+    ]
+
+    if framing == "blur":
+        fc = (
+            "[0:v:0]split=2[bg][fg];"
+            "[bg]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+            "crop=1080:1920,boxblur=25:5,eq=brightness=-0.12[bg2];"
+            "[fg]scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos[fg2];"
+            "[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
+        )
+        if has_subs:
+            fc += f",subtitles=filename={ass_name}[vout]"
+        else:
+            fc += "[vout]"
+        cmd += ["-filter_complex", fc, "-map", "[vout]"]
+    else:
+        vf = (
+            "crop='min(iw,trunc(ih*9/16/2)*2)':'min(ih,trunc(iw*16/9/2)*2)':"
+            "(iw-ow)/2:(ih-oh)/2,"
+            "scale=1080:1920:flags=lanczos,setsar=1"
+        )
+        if has_subs:
+            vf += f",subtitles=filename={ass_name}"
+        cmd += ["-map", "0:v:0", "-vf", vf]
+
+    if has_audio:
+        # Clean audio sync starting at 0.000s (no negative/positive PTS drift)
+        cmd += [
+            "-map", "0:a:0",
+            "-af", "aresample=async=1:first_pts=0",
+            "-c:a", "aac", "-b:a", q["audio_br"], "-ar", "48000", "-ac", "2",
+        ]
+    else:
+        cmd += ["-an"]
+
+    cmd += [
+        "-c:v", "libx264",
+        "-preset", q["preset"],
+        "-crf", q["crf"],
+        "-profile:v", "high",
+        "-level", "4.1",
+        "-pix_fmt", "yuv420p",
+        "-shortest",
+        "-movflags", "+faststart",
+        name,
+    ]
+
+    try:
+        subprocess.run(cmd, cwd=job_dir, check=True, capture_output=True)
+    except subprocess.CalledProcessError as e:
+        tail = (e.stderr or b"").decode("utf-8", "ignore").strip().splitlines()[-3:]
+        raise RuntimeError("Video render error: " + (" | ".join(tail) or "ffmpeg failed"))
+
+    out_path = os.path.join(job_dir, name)
+    if not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+        raise RuntimeError(f"Clip {name} sahi se save nahi ho paya.")
+
+
+def run_job(job_id, cfg):
+    job_dir = os.path.join(OUT_DIR, job_id)
+    os.makedirs(job_dir, exist_ok=True)
+    try:
+        with PIPE_LOCK:
+            prune_old_jobs()
+            if is_cancelled(job_id):
+                update_job(job_id, status="cancelled", progress=0, message="Job cancel kar diya gaya.")
+                return
+
+            update_job(job_id, status="downloading", progress=3, message="Video download shuru ho raha hai...")
+            src, duration, media = download_video(cfg["url"], job_dir, cfg["quality"], job_id)
+
+            if is_cancelled(job_id):
+                raise RuntimeError("Job cancel kar diya gaya.")
+
+            if cfg["mode"] == "custom":
+                plan = sanitize_custom_ranges(cfg["ranges"], duration)
+                if not plan:
+                    raise RuntimeError(
+                        f"Selected time range video length ({fmt_time(duration)}) ke bahar hai."
+                    )
+            else:
+                plan = plan_auto_clips(duration, cfg["count"], cfg["clip_len"], cfg["skip"])
+                if not plan:
+                    raise RuntimeError(
+                        f"Video ({fmt_time(duration)}) is skip time ({fmt_time(cfg['skip'])}) ke liye chhoti hai."
+                    )
+
+            total_clips = len(plan)
+            slots = [
+                {
+                    "index": i,
+                    "start": fmt_time(s),
+                    "end": fmt_time(e),
+                    "duration": f"{int(round(e - s))}s",
+                    "status": "queued",
+                }
+                for i, (s, e) in enumerate(plan, 1)
+            ]
+            update_job(job_id, slots=slots, progress=38, message=f"{total_clips} clips render hone ke liye ready!")
+
+            captions_on = bool(cfg.get("captions_on", True))
+            script = cfg.get("script", "hinglish")
+            has_audio = bool(media.get("has_audio"))
+
+            for i, (s, e) in enumerate(plan, 1):
+                if is_cancelled(job_id):
+                    raise RuntimeError("Job cancel kar diya gaya.")
+
+                base_pct = 38 + int(((i - 1) / total_clips) * 60)
+                length = e - s
+                words = []
+
+                if captions_on and has_audio:
+                    update_slot(job_id, i, status="transcribing")
+                    update_job(
+                        job_id,
+                        status="transcribing",
+                        progress=base_pct,
+                        message=f"Clip {i}/{total_clips} ({fmt_time(s)} → {fmt_time(e)}) ki Hinglish captions ban rahi hain...",
+                    )
+                    wav_path = os.path.join(job_dir, f"audio_{i}.wav")
+                    try:
+                        extract_clip_audio(src, wav_path, s, length)
+                        words = transcribe_clip_wav(wav_path, cfg.get("language"), script, cfg.get("model"), job_id)
+                    finally:
+                        try:
+                            if os.path.exists(wav_path):
+                                os.remove(wav_path)
+                        except OSError:
+                            pass
+
+                if is_cancelled(job_id):
+                    raise RuntimeError("Job cancel kar diya gaya.")
+
+                update_slot(job_id, i, status="rendering")
+                update_job(
+                    job_id,
+                    status="cutting",
+                    progress=base_pct + int(30 / total_clips),
+                    message=f"Clip {i}/{total_clips} HD 9:16 render ho raha hai...",
+                )
+                name = f"clip_{i}.mp4"
+                make_clip(
+                    src, job_dir, name, s, e, words,
+                    cfg["style"], cfg["quality"], cfg["framing"], has_audio, script,
+                )
+
+                out_path = os.path.join(job_dir, name)
+                out_meta = probe_media(out_path)
+                size_mb = round(os.path.getsize(out_path) / (1024 * 1024), 1)
+                clip_obj = {
+                    "index": i,
+                    "name": name,
+                    "start": fmt_time(s),
+                    "end": fmt_time(e),
+                    "duration": f"{int(round(length))}s",
+                    "size_mb": size_mb,
+                    "resolution": "1080×1920",
+                    "has_audio": bool(out_meta.get("has_audio")),
+                    "url": f"/outputs/{job_id}/{name}",
+                }
+
+                # Push clip IMMEDIATELY so UI renders & plays it live while next clip builds!
+                with JOBS_LOCK:
+                    if job_id in JOBS:
+                        JOBS[job_id]["clips"].append(clip_obj)
+                        for slot in JOBS[job_id].get("slots", []):
+                            if slot["index"] == i:
+                                slot["status"] = "done"
+                                break
+                        JOBS[job_id]["progress"] = 38 + int((i / total_clips) * 60)
+
+            update_job(
+                job_id,
+                status="done",
+                progress=100,
+                message=f"Sab {total_clips} HD clips audio + captions ke saath ready hain!",
+            )
+    except Exception as ex:  # noqa: BLE001
+        if is_cancelled(job_id):
+            update_job(job_id, status="cancelled", progress=0, message="Job cancel kar diya gaya.")
+        else:
+            update_job(job_id, status="error", progress=0, message=str(ex) or "Kuch galat ho gaya.")
+    finally:
+        cleanup_temp(job_dir, keep_clips=True)
+
+
+# ---------------------------------------------------------------- routes
+
+@app.route("/")
+def index():
+    return app.send_static_file("index.html")
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return ("", 204)
+
+
+@app.route("/healthz")
+def healthz():
+    return jsonify(ok=True, model=default_model_name())
+
+
+@app.route("/api/info")
+def video_info():
+    url = (request.args.get("url") or "").strip()
+    if not valid_url(url):
+        return jsonify(error="Sahi YouTube link daalo"), 400
+    opts = {
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 20,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(normalize_yt_url(url), download=False)
+        duration = float(info.get("duration") or 0)
+        heights = [f.get("height") for f in (info.get("formats") or []) if f.get("height")]
+        max_h = max(heights) if heights else 0
+        return jsonify(
+            title=info.get("title") or "YouTube Video",
+            uploader=info.get("uploader") or "",
+            duration=duration,
+            duration_str=fmt_time(duration) if duration else "Unknown",
+            thumbnail=info.get("thumbnail") or "",
+            max_height=max_h,
+            is_live=bool(info.get("is_live")),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(error=friendly_yt_error(exc)), 400
+
+
+@app.route("/api/jobs", methods=["POST"])
+def create_job():
+    data = request.get_json(force=True, silent=True) or {}
+    url = (data.get("url") or "").strip()
+    if not valid_url(url):
+        return jsonify(error="Sahi YouTube link daalo"), 400
+
+    mode = (data.get("mode") or "custom").strip().lower()
+    if mode not in ("custom", "auto"):
+        mode = "custom"
+
+    quality = (data.get("quality") or "high").strip().lower()
+    if quality not in QUALITY_PRESETS:
+        quality = "high"
+
+    framing = (data.get("framing") or "crop").strip().lower()
+    if framing not in ("crop", "blur"):
+        framing = "crop"
+
+    script = (data.get("script") or "hinglish").strip().lower()
+    if script not in ("hinglish", "hindi", "english"):
+        script = "hinglish"
+
+    model_name = (data.get("model") or default_model_name()).strip().lower()
+    if model_name not in ALLOWED_MODELS:
+        model_name = default_model_name()
+
+    style = data.get("style") or {}
+    style["bg"] = "none"  # strictly NO background behind captions
+
+    cfg = {
+        "url": url,
+        "mode": mode,
+        "quality": quality,
+        "framing": framing,
+        "script": script,
+        "model": model_name,
+        "language": (data.get("language") or "").strip() or None,
+        "captions_on": bool(data.get("captions_on", True)),
+        "style": style,
+    }
+
+    if mode == "custom":
+        raw_ranges = data.get("ranges") or []
+        if not isinstance(raw_ranges, list) or not raw_ranges:
+            return jsonify(error="Kam se kam ek Start/End time range daalo"), 400
+        parsed = []
+        for idx, r in enumerate(raw_ranges[:20], 1):
+            s = parse_time_sec((r or {}).get("start"))
+            e = parse_time_sec((r or {}).get("end"))
+            dur = parse_time_sec((r or {}).get("duration"))
+            if s is None:
+                return jsonify(error=f"Clip {idx} ka start time sahi format mein daalo (jaise 0:30 ya 30)"), 400
+            if e is None and dur is not None:
+                e = s + dur
+            if e is None:
+                return jsonify(error=f"Clip {idx} ka end time ya duration daalo"), 400
+            if e <= s:
+                return jsonify(error=f"Clip {idx} ka end time start time se bada hona chahiye"), 400
+            if e - s < 2:
+                return jsonify(error=f"Clip {idx} kam se kam 2 second ka hona chahiye"), 400
+            if e - s > 300:
+                return jsonify(error=f"Clip {idx} maximum 5 minute (300s) ka ho sakta hai"), 400
+            parsed.append({"start": s, "end": e})
+        cfg["ranges"] = parsed
+    else:
+        try:
+            clip_len = clamp(int(parse_time_sec(data.get("clip_len", 30)) or 30), 5, 300)
+            count = clamp(int(data.get("count", 3)), 1, 20)
+            skip = clamp(float(parse_time_sec(data.get("skip", 0)) or 0), 0.0, 14400.0)
+        except (TypeError, ValueError):
+            return jsonify(error="Auto clip settings mein galat value hai"), 400
+        cfg["clip_len"] = clip_len
+        cfg["count"] = count
+        cfg["skip"] = skip
+
+    job_id = uuid.uuid4().hex[:12]
+    with JOBS_LOCK:
+        JOBS[job_id] = {
+            "id": job_id,
+            "status": "queued",
+            "progress": 1,
+            "message": "Queue mein hai...",
+            "clips": [],
+            "slots": [],
+            "cancel_requested": False,
+            "created_at": time.time(),
+        }
+    threading.Thread(target=run_job, args=(job_id, cfg), daemon=True).start()
+    return jsonify(id=job_id)
+
+
+@app.route("/api/jobs/<job_id>")
+def job_status(job_id):
+    if not JOB_ID_RE.match(job_id):
+        return jsonify(error="Invalid job ID"), 400
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            return jsonify(error="Job nahi mila"), 404
+        return jsonify({k: v for k, v in job.items() if k not in ("cancel_requested", "created_at")})
+
+
+@app.route("/api/jobs/<job_id>/cancel", methods=["POST"])
+def cancel_job(job_id):
+    if not JOB_ID_RE.match(job_id):
+        return jsonify(error="Invalid job ID"), 400
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            return jsonify(error="Job nahi mila"), 404
+        job["cancel_requested"] = True
+        if job["status"] == "queued":
+            job["status"] = "cancelled"
+            job["message"] = "Job cancel kar diya gaya."
+    return jsonify(ok=True)
+
+
+@app.route("/outputs/<job_id>/<name>")
+def get_output(job_id, name):
+    if not JOB_ID_RE.match(job_id) or not CLIP_NAME_RE.match(name):
+        return jsonify(error="Invalid file request"), 400
+    return send_from_directory(os.path.join(OUT_DIR, job_id), name, as_attachment=False)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    host = "0.0.0.0" if (os.environ.get("PORT") or os.environ.get("RENDER")) else "127.0.0.1"
+    app.run(host=host, port=port, debug=False, threaded=True)

@@ -74,7 +74,10 @@ COLOUR_COMBOS = {
     ]},
 }
 
-ANIM_PRESETS = {"pop", "word_pop", "fade_slide", "glow_pulse", "typewriter", "wave"}
+ANIM_PRESETS = {
+    "pop", "word_pop", "fade_slide", "glow_pulse", "typewriter", "wave",
+    "zoom_blur", "shake", "stretch", "underline", "color_flash", "drop_in",
+}
 
 ALLOWED_MODELS = {"tiny", "base", "small", "medium"}
 MAX_JOB_AGE_SEC = 2 * 3600  # auto-cleanup old cloud jobs after 2h
@@ -654,6 +657,49 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
                             f"{{\\c{hi_tag}\\fscx104\\fscy104"
                             f"\\t(0,{t_up},\\fscx116\\fscy116)"
                             f"\\t({t_up},{t_settle},\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "zoom_blur":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\blur5\\fscx162\\fscy162"
+                            f"\\t(0,{t_up},\\blur0\\fscx112\\fscy112)"
+                            f"\\t({t_up},{t_settle},\\fscx104\\fscy104)}}"
+                            f"{t}{{\\c{base_tag}\\blur0\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "shake":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx124\\fscy124\\frz-7"
+                            f"\\t(0,55,\\frz6)\\t(55,110,\\frz-4)"
+                            f"\\t(110,165,\\frz2)\\t(165,220,\\frz0\\fscx108\\fscy108)}}"
+                            f"{t}{{\\c{base_tag}\\frz0\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "stretch":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx138\\fscy76"
+                            f"\\t(0,{t_up},\\fscx92\\fscy122)"
+                            f"\\t({t_up},{t_settle},\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "underline":
+                        parts.append(
+                            f"{{\\u1\\c{hi_tag}\\fscx100\\fscy100"
+                            f"\\t(0,{t_up},\\fscx110\\fscy110)}}"
+                            f"{t}{{\\u0\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "color_flash":
+                        alt_tag = hex_to_ass_bgr(pick_accent(word_counter + j + 1) if rainbow else "#22d3ee" if accent_hex.lower() != "#22d3ee" else "#ff4d8d")
+                        parts.append(
+                            f"{{\\c&HFFFFFF&\\fscx126\\fscy126"
+                            f"\\t(0,65,\\c{alt_tag})"
+                            f"\\t(65,135,\\c{hi_tag}\\fscx112\\fscy112)"
+                            f"\\t(135,210,\\c{hi_tag}\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "drop_in":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx125\\fscy18"
+                            f"\\t(0,{t_up},\\fscx96\\fscy124)"
+                            f"\\t({t_up},{t_settle},\\fscx104\\fscy104)}}"
                             f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
                         )
                     else:  # default: pop (viral bounce)

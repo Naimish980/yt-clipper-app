@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>YT Clipper — Hinglish Multi-Colour HD Shorts</title>
+<title>YT Clipper — Animated Hinglish Shorts</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff3b5c'/%3E%3Cpath d='M25 19l22 13-22 13z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -43,65 +43,73 @@
   .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   header h1 { font-size: 19px; margin: 0; }
   .badge {
-    background: var(--accent);
-    color: #fff;
-    font-size: 11px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-weight: 700;
+    background: var(--accent); color: #fff; font-size: 11px;
+    padding: 3px 9px; border-radius: 999px; font-weight: 700;
   }
   .badge.soft {
-    background: #1b332b;
-    color: var(--ok);
+    background: #1b332b; color: var(--ok);
     border: 1px solid rgba(52,211,153,0.3);
   }
   main {
-    max-width: 1300px;
+    max-width: 1320px;
     margin: 0 auto;
     padding: 20px;
     display: grid;
-    grid-template-columns: 1fr 420px;
+    grid-template-columns: 1fr 435px;
     gap: 20px;
     align-items: start;
   }
   @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
 
   .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px 20px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px 20px;
   }
   .card + .card { margin-top: 18px; }
   .card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 12px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 12px;
   }
   .card h2 { font-size: 15px; margin: 0; font-weight: 700; }
   label { display: block; font-size: 12.5px; color: var(--muted); margin: 12px 0 5px; }
   input[type="text"], input[type="number"], select {
-    width: 100%;
-    padding: 9px 11px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    background: var(--panel-2);
-    color: var(--text);
-    font-size: 13.5px;
-    font-family: inherit;
+    width: 100%; padding: 9px 11px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--panel-2);
+    color: var(--text); font-size: 13.5px; font-family: inherit;
   }
   input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
   input[type="range"] { width: 100%; accent-color: var(--accent); margin: 4px 0; }
   input[type="color"] {
-    width: 100%; height: 34px; border: 1px solid var(--border); border-radius: 8px;
-    background: var(--panel-2); padding: 2px; cursor: pointer;
+    width: 100%; height: 34px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--panel-2); padding: 2px; cursor: pointer;
   }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .row-inline { display: flex; gap: 8px; align-items: center; }
   .row-inline input[type="text"] { flex: 1; }
   .value { float: right; color: var(--text); font-weight: 600; }
+
+  .count-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 10px 12px;
+    margin-top: 10px;
+  }
+  .count-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .count-label { font-size: 13px; font-weight: 700; }
+  .stepper { display: inline-flex; align-items: center; gap: 6px; }
+  .step-btn {
+    width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer;
+  }
+  .step-btn:hover { border-color: var(--accent-2); }
+  .step-num {
+    width: 52px !important; text-align: center; padding: 5px 4px !important;
+    font-weight: 700; font-size: 14px !important;
+  }
 
   .tabs {
     display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
@@ -114,13 +122,24 @@
   }
   .tab.active { background: var(--accent); color: #fff; }
 
-  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip {
-    padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border);
+    padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border);
     background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12px;
   }
   .chip:hover { border-color: var(--accent-2); }
   .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  .anim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .anim-btn {
+    text-align: left;
+    padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); cursor: pointer;
+  }
+  .anim-btn:hover { border-color: var(--accent-2); }
+  .anim-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #261b25; }
+  .anim-name { font-size: 12.5px; font-weight: 700; display: block; }
+  .anim-sub { font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; }
 
   .combo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
   .combo-btn {
@@ -130,9 +149,7 @@
   }
   .combo-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #261b25; }
   .combo-dots { display: inline-flex; align-items: center; }
-  .dot {
-    width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.4);
-  }
+  .dot { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.4); }
   .dot + .dot { margin-left: -4px; }
 
   .btn {
@@ -162,17 +179,15 @@
   .video-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .video-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
 
-  .ranges { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-  .range-row {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
-  }
+  .ranges { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 320px; overflow-y: auto; padding-right: 2px; }
+  .range-row { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; }
   .range-head {
     display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 6px; font-size: 12px; color: var(--muted);
+    margin-bottom: 5px; font-size: 12px; color: var(--muted);
   }
-  .range-grid { display: grid; grid-template-columns: 1fr 1fr 78px; gap: 7px; }
+  .range-grid { display: grid; grid-template-columns: 1fr 1fr 74px; gap: 7px; }
   .range-grid label { margin: 0 0 3px; font-size: 11px; }
-  .range-grid input { padding: 7px 8px; font-size: 13px; }
+  .range-grid input { padding: 6px 8px; font-size: 13px; }
   .dur-pill {
     font-size: 11px; color: var(--ok); background: rgba(52,211,153,0.12);
     padding: 2px 7px; border-radius: 999px; font-weight: 600;
@@ -181,9 +196,10 @@
   .rm-btn { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
   .rm-btn:hover { color: var(--err); }
 
+  /* ---- Animated Live Caption Preview ---- */
   .preview-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .preview {
-    position: relative; width: 100%; max-width: 260px; aspect-ratio: 9 / 16;
+    position: relative; width: 100%; max-width: 265px; aspect-ratio: 9 / 16;
     background: radial-gradient(circle at 30% 25%, #3a3a59 0%, transparent 55%), linear-gradient(160deg, #232336, #0c0c14);
     border-radius: 14px; overflow: hidden; border: 1px solid var(--border);
   }
@@ -193,19 +209,60 @@
   .cap {
     position: absolute; left: 50%; transform: translateX(-50%); width: 88%;
     text-align: center; background: transparent; padding: 0;
-    line-height: 1.25; font-weight: 900; word-break: break-word;
+    line-height: 1.26; font-weight: 900; word-break: break-word;
   }
-  .cap span { display: inline-block; margin: 0 3px; transition: transform .15s ease, color .15s ease; }
-  .cap span.active-w { transform: scale(1.09); }
-  .cap.top { top: 11%; }
+  .cap span { display: inline-block; margin: 0 4px; }
+  .cap.top { top: 12%; }
   .cap.middle { top: 50%; transform: translate(-50%, -50%); }
-  .cap.bottom { bottom: 15%; }
-  .cap.outline span {
-    text-shadow:
-      -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000,
-      0 -2px 0 #000, 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000,
-      0 3px 6px rgba(0,0,0,0.7);
+  .cap.bottom { bottom: 16%; }
+  .cap.outline-thin span {
+    text-shadow: -1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000, 0 2px 5px rgba(0,0,0,0.7);
   }
+  .cap.outline-medium span {
+    text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 -2px 0 #000, 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 3px 6px rgba(0,0,0,0.75);
+  }
+  .cap.outline-thick span {
+    text-shadow: -3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, 0 -3px 0 #000, 0 3px 0 #000, -3px 0 0 #000, 3px 0 0 #000, 0 4px 8px rgba(0,0,0,0.85);
+  }
+  @keyframes animPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.26); }
+    100% { transform: scale(1.08); }
+  }
+  @keyframes animWordPunch {
+    0% { opacity: 0; transform: scale(0.68); }
+    50% { opacity: 1; transform: scale(1.22); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes animSlideUp {
+    0% { opacity: 0; transform: translate(-50%, 18px); }
+    100% { opacity: 1; transform: translate(-50%, 0); }
+  }
+  @keyframes animSlideUpMid {
+    0% { opacity: 0; transform: translate(-50%, calc(-50% + 18px)); }
+    100% { opacity: 1; transform: translate(-50%, -50%); }
+  }
+  @keyframes animWaveL {
+    0% { transform: scale(0.95) rotate(0deg); }
+    45% { transform: scale(1.24) rotate(-6deg); }
+    100% { transform: scale(1.08) rotate(-3deg); }
+  }
+  @keyframes animWaveR {
+    0% { transform: scale(0.95) rotate(0deg); }
+    45% { transform: scale(1.24) rotate(6deg); }
+    100% { transform: scale(1.08) rotate(3deg); }
+  }
+  .cap span.pop-on { animation: animPop 0.22s ease-out forwards; }
+  .cap span.punch-on { animation: animWordPunch 0.26s ease-out forwards; }
+  .cap span.wave-l { animation: animWaveL 0.24s ease-out forwards; }
+  .cap span.wave-r { animation: animWaveR 0.24s ease-out forwards; }
+  .cap.slide-in { animation: animSlideUp 0.28s ease-out forwards; }
+  .cap.middle.slide-in { animation: animSlideUpMid 0.28s ease-out forwards; }
+  .cap span.glow-on {
+    transform: scale(1.1);
+    text-shadow: 0 0 10px var(--glow, #ffd60a), 0 0 22px var(--glow, #ffd60a), 0 0 4px #000 !important;
+  }
+  .cap span.hidden-w { opacity: 0; }
 
   .status { font-size: 13.5px; min-height: 20px; color: var(--ok); }
   .status.err { color: var(--err); }
@@ -215,20 +272,10 @@
   .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.35s ease; }
   .progress-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); }
 
-  .results {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
-    gap: 16px; margin-top: 14px;
-  }
-  .clip {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
-  }
-  .clip video {
-    width: 100%; border-radius: 8px; background: #000; aspect-ratio: 9 / 16; object-fit: cover;
-  }
-  .clip-meta {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    margin-top: 8px; font-size: 12.5px;
-  }
+  .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 16px; margin-top: 14px; }
+  .clip { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; }
+  .clip video { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 9 / 16; object-fit: cover; }
+  .clip-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; }
   .clip-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .clip a {
     color: #fff; background: var(--accent); text-decoration: none;
@@ -239,8 +286,7 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     aspect-ratio: 9 / 14; text-align: center; gap: 8px;
     background: linear-gradient(110deg, #1a1a27 25%, #232336 45%, #1a1a27 65%);
-    background-size: 200% 100%;
-    animation: shimmer 1.8s infinite linear;
+    background-size: 200% 100%; animation: shimmer 1.8s infinite linear;
   }
   @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
   .slot-spinner {
@@ -272,7 +318,7 @@
   <div class="brand">
     <h1>YT Clipper</h1>
     <span class="badge">HD 1080×1920</span>
-    <span class="badge soft">Hinglish Multi-Colour</span>
+    <span class="badge soft">Animated Captions</span>
   </div>
   <span class="badge soft">No Caption Background</span>
 </header>
@@ -281,14 +327,14 @@
   <section>
     <div class="card">
       <div class="card-head">
-        <h2>Live Caption Preview</h2>
+        <h2>Live Animated Caption Preview</h2>
         <button class="btn-sec" id="bgToggleBtn" type="button">Light/Dark Preview</button>
       </div>
       <div class="preview-wrap">
         <div class="preview" id="previewBox">
-          <div class="cap bottom outline" id="capPreview"></div>
+          <div class="cap bottom outline-medium" id="capPreview"></div>
         </div>
-        <p class="muted" style="text-align:center">No background box — active spoken word highlight hoga multi-colour combo mein!</p>
+        <p class="muted" id="previewLabel" style="text-align:center">Bounce Pop · White + Yellow · No Background Box</p>
       </div>
     </div>
 
@@ -297,7 +343,7 @@
         <h2>Clips Output (Live Rendering)</h2>
         <button class="btn-sec" id="dlAllBtn" type="button" style="display:none">Download All</button>
       </div>
-      <div class="status" id="status">Link paste karo, time aur Hinglish colour combo chuno, aur <b>Clips Banao</b> dabao.</div>
+      <div class="status" id="status">Link paste karo, <b>kitni clips</b> chahiye select karo, aur animation chun kar <b>Clips Banao</b> dabao.</div>
       <div class="progress-wrap" id="progressWrap">
         <div class="bar"><div id="barFill"></div></div>
         <div class="progress-meta">
@@ -307,13 +353,13 @@
       </div>
       <div class="results" id="results"></div>
       <p class="muted" id="audioTip" style="display:none;margin-top:10px">
-        🔊 Sound sunai na de toh video player ke mute icon ko check karo — ya clip <b>Download</b> karke / normal Chrome tab mein play karo.
+        🔊 Sound sunai na de toh player ka mute icon check karo — ya clip <b>Download</b> karke play karo.
       </p>
     </div>
   </section>
 
   <aside class="card">
-    <h2>1. Video &amp; Time</h2>
+    <h2>1. Video &amp; Kitni Clips</h2>
 
     <label>YouTube link</label>
     <div class="row-inline">
@@ -328,20 +374,48 @@
       </div>
     </div>
 
+    <!-- Unified Prominent Clip Count Control -->
+    <div class="count-box">
+      <div class="count-top">
+        <span class="count-label">Kitni clips banani hain?</span>
+        <div class="stepper">
+          <button class="step-btn" id="countMinus" type="button">−</button>
+          <input class="step-num" type="number" id="clipCountInput" min="1" max="20" value="3">
+          <button class="step-btn" id="countPlus" type="button">+</button>
+        </div>
+      </div>
+      <div class="chips" id="countChips" style="margin-top:8px">
+        <button class="chip" type="button" data-c="1">1</button>
+        <button class="chip" type="button" data-c="2">2</button>
+        <button class="chip active" type="button" data-c="3">3</button>
+        <button class="chip" type="button" data-c="5">5</button>
+        <button class="chip" type="button" data-c="8">8</button>
+        <button class="chip" type="button" data-c="10">10</button>
+        <button class="chip" type="button" data-c="15">15</button>
+      </div>
+    </div>
+
     <label>Clip Mode</label>
     <div class="tabs">
       <button class="tab active" type="button" data-mode="custom">Custom Time</button>
-      <button class="tab" type="button" data-mode="auto">Auto Clips</button>
+      <button class="tab" type="button" data-mode="auto">Auto Spread</button>
     </div>
 
     <div id="customPanel">
+      <label>Default duration (naya clip slot)</label>
+      <div class="chips" id="defDurChips">
+        <button class="chip" type="button" data-d="15">15s</button>
+        <button class="chip active" type="button" data-d="30">30s</button>
+        <button class="chip" type="button" data-d="45">45s</button>
+        <button class="chip" type="button" data-d="60">60s</button>
+        <button class="chip" type="button" data-d="90">90s</button>
+      </div>
       <div class="ranges" id="ranges"></div>
-      <button class="btn-sec" id="addRangeBtn" type="button" style="width:100%;margin-top:8px">+ Add Another Clip Time</button>
-      <p class="muted">Format: <code>0:30</code>, <code>1:45</code>, <code>1:02:10</code> ya seconds (<code>90</code>).</p>
+      <button class="btn-sec" id="addRangeBtn" type="button" style="width:100%;margin-top:8px">+ Add Another Clip</button>
     </div>
 
     <div id="autoPanel" style="display:none">
-      <label>Clip duration <span class="value" id="clipLenVal">30 sec</span></label>
+      <label>Har clip ki duration <span class="value" id="clipLenVal">30 sec</span></label>
       <input type="range" id="clipLen" min="5" max="180" step="5" value="30">
       <div class="chips" id="lenChips" style="margin-top:6px">
         <button class="chip" type="button" data-v="15">15s</button>
@@ -350,16 +424,8 @@
         <button class="chip" type="button" data-v="60">60s</button>
         <button class="chip" type="button" data-v="90">90s</button>
       </div>
-      <div class="row">
-        <div>
-          <label>Kitne clips <span class="value" id="countVal">3</span></label>
-          <input type="range" id="count" min="1" max="20" step="1" value="3">
-        </div>
-        <div>
-          <label>Start time (skip)</label>
-          <input type="text" id="skipTime" value="0:00" placeholder="0:00">
-        </div>
-      </div>
+      <label>Shuru ka kitna time skip karna hai (MM:SS)</label>
+      <input type="text" id="skipTime" value="0:00" placeholder="0:00">
     </div>
 
     <div class="section-title">2. Video Quality &amp; Framing</div>
@@ -382,19 +448,47 @@
       </div>
     </div>
 
-    <div class="section-title">3. Hinglish Captions &amp; Colours</div>
+    <div class="section-title">3. Advanced Animated Captions</div>
     <div class="toggle-row">
       <label class="switch" style="margin:0;color:var(--text)">
         <input type="checkbox" id="captionsOn" checked>
-        Auto captions enable rakho
+        Auto captions enable
       </label>
       <label class="switch" style="margin:0;color:var(--text);font-size:12px">
         <input type="checkbox" id="highlightOn" checked>
-        Word highlight
+        Multi-colour pop
       </label>
     </div>
 
     <div id="captionControls">
+      <label>Animation Style</label>
+      <div class="anim-grid" id="animGrid">
+        <button class="anim-btn active" type="button" data-anim="pop">
+          <span class="anim-name">Bounce Pop</span>
+          <span class="anim-sub">Viral Reels zoom bounce</span>
+        </button>
+        <button class="anim-btn" type="button" data-anim="word_pop">
+          <span class="anim-name">1-Word Punch</span>
+          <span class="anim-sub">Hormozi style single word</span>
+        </button>
+        <button class="anim-btn" type="button" data-anim="glow_pulse">
+          <span class="anim-name">Neon Glow</span>
+          <span class="anim-sub">Glowing halo pulse</span>
+        </button>
+        <button class="anim-btn" type="button" data-anim="fade_slide">
+          <span class="anim-name">Slide Up</span>
+          <span class="anim-sub">Smooth fade &amp; slide</span>
+        </button>
+        <button class="anim-btn" type="button" data-anim="typewriter">
+          <span class="anim-name">Typewriter</span>
+          <span class="anim-sub">Word-by-word reveal</span>
+        </button>
+        <button class="anim-btn" type="button" data-anim="wave">
+          <span class="anim-name">Wave Tilt</span>
+          <span class="anim-sub">Energetic tilt pop</span>
+        </button>
+      </div>
+
       <div class="row">
         <div>
           <label>Caption Script</label>
@@ -405,11 +499,10 @@
           </select>
         </div>
         <div>
-          <label>Video Bhasha</label>
-          <select id="lang">
-            <option value="">Auto Detect</option>
-            <option value="hi">Hindi / Hinglish</option>
-            <option value="en">English</option>
+          <label>Anim Speed</label>
+          <select id="animSpeed">
+            <option value="snappy" selected>Snappy (Reels)</option>
+            <option value="smooth">Smooth</option>
           </select>
         </div>
       </div>
@@ -432,9 +525,9 @@
           <span class="combo-dots"><span class="dot" style="background:#fff"></span><span class="dot" style="background:#ff4d8d"></span></span>
           White + Pink
         </button>
-        <button class="combo-btn" type="button" data-combo="yellow_white">
-          <span class="combo-dots"><span class="dot" style="background:#ffd60a"></span><span class="dot" style="background:#fff"></span></span>
-          Yellow + White
+        <button class="combo-btn" type="button" data-combo="cyan_pink">
+          <span class="combo-dots"><span class="dot" style="background:#22d3ee"></span><span class="dot" style="background:#ff4d8d"></span></span>
+          Cyan + Pink
         </button>
         <button class="combo-btn" type="button" data-combo="rainbow">
           <span class="combo-dots"><span class="dot" style="background:#ffd60a"></span><span class="dot" style="background:#22d3ee"></span><span class="dot" style="background:#ff4d8d"></span></span>
@@ -454,21 +547,21 @@
 
       <div class="row">
         <div>
-          <label>AI Model</label>
-          <select id="model">
-            <option value="tiny">Tiny (Render Free / Fastest)</option>
-            <option value="base">Base (Fast)</option>
-            <option value="small" selected>Small (Best Local)</option>
-            <option value="medium">Medium (Heavy Accurate)</option>
-          </select>
-        </div>
-        <div>
           <label>Font</label>
           <input type="text" id="font" value="Arial Black" list="fontList">
           <datalist id="fontList">
             <option value="Arial Black"><option value="Impact"><option value="Arial">
             <option value="Trebuchet MS"><option value="Verdana"><option value="Nirmala UI">
           </datalist>
+        </div>
+        <div>
+          <label>Outline</label>
+          <select id="outline">
+            <option value="thin">Thin</option>
+            <option value="medium" selected>Medium (Clean)</option>
+            <option value="thick">Thick (Bold)</option>
+            <option value="off">Off</option>
+          </select>
         </div>
       </div>
 
@@ -485,10 +578,11 @@
 
       <div class="row">
         <div>
-          <label>Outline / Stroke</label>
-          <div class="chips" data-key="shadow">
-            <button class="chip active" type="button" data-v="on">On (Clean)</button>
-            <button class="chip" type="button" data-v="off">Off</button>
+          <label>Position</label>
+          <div class="chips" data-key="pos">
+            <button class="chip" type="button" data-v="top">Top</button>
+            <button class="chip" type="button" data-v="middle">Mid</button>
+            <button class="chip active" type="button" data-v="bottom">Bottom</button>
           </div>
         </div>
         <div>
@@ -500,17 +594,30 @@
         </div>
       </div>
 
-      <label>Position</label>
-      <div class="chips" data-key="pos">
-        <button class="chip" type="button" data-v="top">Top</button>
-        <button class="chip" type="button" data-v="middle">Middle</button>
-        <button class="chip active" type="button" data-v="bottom">Bottom</button>
+      <div class="row">
+        <div>
+          <label>Video Bhasha</label>
+          <select id="lang">
+            <option value="">Auto Detect</option>
+            <option value="hi">Hindi / Hinglish</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <div>
+          <label>AI Model</label>
+          <select id="model">
+            <option value="tiny">Tiny (Cloud Free)</option>
+            <option value="base">Base (Fast)</option>
+            <option value="small" selected>Small (Best Local)</option>
+            <option value="medium">Medium (Heavy)</option>
+          </select>
+        </div>
       </div>
     </div>
 
-    <button class="btn" id="startBtn" type="button">Clips Banao</button>
+    <button class="btn" id="startBtn" type="button">Clips Banao (3 Clips)</button>
     <div class="note">
-      Har clip render hote hi <b>turant screen par show aur play</b> hogi — saare clips ka wait nahi karna padega.
+      Har clip render hote hi <b>turant screen par play</b> hogi — zero background box, animated Hinglish multi-colour captions!
     </div>
   </aside>
 </main>
@@ -520,12 +627,20 @@
   const $ = id => document.getElementById(id);
 
   const COMBOS = {
-    white_yellow: { base: "#ffffff", accent: "#ffd60a" },
-    white_green:  { base: "#ffffff", accent: "#34d399" },
-    white_cyan:   { base: "#ffffff", accent: "#22d3ee" },
-    white_pink:   { base: "#ffffff", accent: "#ff4d8d" },
-    yellow_white: { base: "#ffd60a", accent: "#ffffff" },
-    rainbow:      { base: "#ffffff", accent: "#ffd60a", palette: ["#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc"] },
+    white_yellow: { name: "White + Yellow", base: "#ffffff", accent: "#ffd60a" },
+    white_green:  { name: "White + Green",  base: "#ffffff", accent: "#34d399" },
+    white_cyan:   { name: "White + Cyan",   base: "#ffffff", accent: "#22d3ee" },
+    white_pink:   { name: "White + Pink",   base: "#ffffff", accent: "#ff4d8d" },
+    cyan_pink:    { name: "Cyan + Pink",    base: "#22d3ee", accent: "#ff4d8d" },
+    rainbow:      { name: "Rainbow Pop",    base: "#ffffff", accent: "#ffd60a", palette: ["#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc"] },
+  };
+  const ANIM_LABELS = {
+    pop: "Bounce Pop",
+    word_pop: "1-Word Punch",
+    glow_pulse: "Neon Glow",
+    fade_slide: "Slide Up",
+    typewriter: "Typewriter",
+    wave: "Wave Tilt",
   };
 
   const style = {
@@ -534,6 +649,9 @@
     combo: "white_yellow",
     color: "#ffffff",
     accent_color: "#ffd60a",
+    anim: "pop",
+    anim_speed: "snappy",
+    outline: "medium",
     bg: "none",
     shadow: true,
     pos: "bottom",
@@ -543,6 +661,8 @@
   };
 
   let mode = "custom";
+  let clipCount = 3;
+  let defaultDur = 30;
   let videoDuration = 0;
   let currentJobId = null;
   let pollTimer = null;
@@ -577,9 +697,9 @@
     el.className = "status" + (kind === "err" ? " err" : kind === "warn" ? " warn" : "");
   }
 
-  // ---- live preview animation ----
+  // ---- live animated preview ----
   function activeCombo() {
-    if (style.combo === "custom") return { base: style.color, accent: style.accent_color, palette: null };
+    if (style.combo === "custom") return { name: "Custom", base: style.color, accent: style.accent_color, palette: null };
     return COMBOS[style.combo] || COMBOS.white_yellow;
   }
 
@@ -592,43 +712,78 @@
         ? ["Don't", "stop", "here!"]
         : ["yahan", "mat", "roko!"];
     const c = activeCombo();
+    const activeIdx = previewWordIdx % sampleWords.length;
 
-    p.className = "cap " + style.pos + (style.shadow ? " outline" : "");
+    p.className = `cap ${style.pos} outline-${style.outline}` + (style.anim === "fade_slide" && activeIdx === 0 ? " slide-in" : "");
     p.style.fontFamily = sc === "hindi" ? "Nirmala UI, Noto Sans Devanagari, sans-serif" : style.font;
-    p.style.fontSize = (style.size * 0.72) + "px";
+    p.style.fontSize = (style.size * (style.anim === "word_pop" ? 0.96 : 0.72)) + "px";
     p.innerHTML = "";
 
-    sampleWords.forEach((w, idx) => {
+    const list = style.anim === "word_pop" ? [sampleWords[activeIdx]] : sampleWords;
+    list.forEach((w, idx) => {
       const sp = document.createElement("span");
       sp.textContent = style.upper ? w.toUpperCase() : w;
-      if (style.highlight && idx === previewWordIdx % sampleWords.length) {
-        sp.style.color = c.palette ? c.palette[idx % c.palette.length] : c.accent;
-        sp.className = "active-w";
+      const hiCol = c.palette ? c.palette[(style.anim === "word_pop" ? activeIdx : idx) % c.palette.length] : c.accent;
+      const isAct = style.anim === "word_pop" || (style.highlight && idx === activeIdx);
+
+      if (style.anim === "typewriter" && idx > activeIdx) {
+        sp.className = "hidden-w";
+        sp.style.color = c.base;
+      } else if (isAct) {
+        sp.style.color = hiCol;
+        if (style.anim === "word_pop") sp.className = "punch-on";
+        else if (style.anim === "glow_pulse") { sp.style.setProperty("--glow", hiCol); sp.className = "glow-on"; }
+        else if (style.anim === "wave") sp.className = (activeIdx % 2 === 0 ? "wave-l" : "wave-r");
+        else sp.className = "pop-on";
       } else {
-        sp.style.color = c.palette ? c.palette[idx % c.palette.length] : c.base;
+        sp.style.color = c.palette && !style.highlight ? hiCol : c.base;
       }
       p.appendChild(sp);
     });
+
+    $("previewLabel").textContent = `${ANIM_LABELS[style.anim]} · ${c.name} · No Background Box`;
   }
-  setInterval(() => { previewWordIdx += 1; refreshPreview(); }, 650);
+  setInterval(() => { previewWordIdx += 1; refreshPreview(); }, 620);
   refreshPreview();
 
-  // ---- preview backdrop toggle ----
   $("bgToggleBtn").onclick = () => $("previewBox").classList.toggle("light");
 
-  // ---- mode tabs ----
-  document.querySelectorAll(".tab").forEach(btn => {
+  // ---- clip count sync (works for BOTH Custom Time & Auto Spread!) ----
+  const rangesEl = $("ranges");
+  function updateStartButtonLabel() {
+    $("startBtn").textContent = `Clips Banao (${clipCount} Clip${clipCount > 1 ? "s" : ""})`;
+  }
+
+  function setClipCount(n, syncRows = true) {
+    clipCount = Math.max(1, Math.min(20, Math.round(Number(n) || 1)));
+    $("clipCountInput").value = clipCount;
+    $("countChips").querySelectorAll(".chip").forEach(ch => ch.classList.toggle("active", Number(ch.dataset.c) === clipCount));
+    if (syncRows) syncCustomRowCount();
+    updateStartButtonLabel();
+  }
+
+  $("countMinus").onclick = () => setClipCount(clipCount - 1);
+  $("countPlus").onclick = () => setClipCount(clipCount + 1);
+  $("clipCountInput").oninput = e => setClipCount(e.target.value);
+  $("countChips").querySelectorAll(".chip").forEach(btn => btn.onclick = () => setClipCount(Number(btn.dataset.c)));
+
+  $("defDurChips").querySelectorAll(".chip").forEach(btn => {
     btn.onclick = () => {
-      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      $("defDurChips").querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      mode = btn.dataset.mode;
-      $("customPanel").style.display = mode === "custom" ? "block" : "none";
-      $("autoPanel").style.display = mode === "auto" ? "block" : "none";
+      defaultDur = Number(btn.dataset.d);
+      // Re-apply default duration neatly across all rows when tapped
+      let cur = 0;
+      rangesEl.querySelectorAll(".range-row").forEach(row => {
+        row.querySelector(".r-start").value = fmtTime(cur);
+        row.querySelector(".r-dur").value = defaultDur;
+        row.querySelector(".r-end").value = fmtTime(cur + defaultDur);
+        updateRangeRow(row, "end");
+        cur += defaultDur;
+      });
     };
   });
 
-  // ---- custom ranges ----
-  const rangesEl = $("ranges");
   function updateRangeRow(row, changed) {
     const sIn = row.querySelector(".r-start");
     const eIn = row.querySelector(".r-end");
@@ -639,11 +794,9 @@
     let d = parseTime(dIn.value);
 
     if ((changed === "dur" || changed === "start") && s !== null && d !== null && d > 0) {
-      e = s + d;
-      eIn.value = fmtTime(e);
+      e = s + d; eIn.value = fmtTime(e);
     } else if (s !== null && e !== null && e > s) {
-      d = e - s;
-      dIn.value = Math.round(d);
+      d = e - s; dIn.value = Math.round(d);
     }
     if (s === null || e === null || e <= s) {
       pill.textContent = "Invalid"; pill.classList.add("bad");
@@ -655,14 +808,15 @@
       pill.classList.toggle("bad", len < 2);
     }
   }
+
   function renumberRanges() {
     rangesEl.querySelectorAll(".range-row").forEach((r, i) => {
       r.querySelector(".r-title").textContent = `Clip ${i + 1}`;
       r.querySelector(".rm-btn").style.visibility = rangesEl.children.length > 1 ? "visible" : "hidden";
     });
   }
-  function addRange(startVal = "0:00", endVal = "0:30", durVal = 30) {
-    if (rangesEl.children.length >= 20) return;
+
+  function createRangeRow(startVal, endVal, durVal) {
     const row = document.createElement("div");
     row.className = "range-row";
     row.innerHTML = `
@@ -681,20 +835,43 @@
     row.querySelector(".r-start").oninput = () => updateRangeRow(row, "start");
     row.querySelector(".r-end").oninput = () => updateRangeRow(row, "end");
     row.querySelector(".r-dur").oninput = () => updateRangeRow(row, "dur");
-    row.querySelector(".rm-btn").onclick = () => { row.remove(); renumberRanges(); };
+    row.querySelector(".rm-btn").onclick = () => {
+      row.remove();
+      renumberRanges();
+      setClipCount(rangesEl.children.length, false);
+    };
     rangesEl.appendChild(row);
     updateRangeRow(row, "end");
     renumberRanges();
   }
-  addRange("0:00", "0:30", 30);
 
-  $("addRangeBtn").onclick = () => {
-    const rows = rangesEl.querySelectorAll(".range-row");
-    const last = rows[rows.length - 1];
-    const prevEnd = last ? (parseTime(last.querySelector(".r-end").value) || 0) : 0;
-    const dur = last ? (Number(last.querySelector(".r-dur").value) || 30) : 30;
-    addRange(fmtTime(prevEnd), fmtTime(prevEnd + dur), dur);
-  };
+  function syncCustomRowCount() {
+    while (rangesEl.children.length > clipCount) {
+      rangesEl.lastElementChild.remove();
+    }
+    while (rangesEl.children.length < clipCount) {
+      const last = rangesEl.lastElementChild;
+      const startSec = last ? (parseTime(last.querySelector(".r-end").value) || 0) : 0;
+      const dur = last ? (Number(last.querySelector(".r-dur").value) || defaultDur) : defaultDur;
+      createRangeRow(fmtTime(startSec), fmtTime(startSec + dur), dur);
+    }
+    renumberRanges();
+  }
+
+  $("addRangeBtn").onclick = () => setClipCount(clipCount + 1);
+  syncCustomRowCount();
+  updateStartButtonLabel();
+
+  // ---- mode tabs ----
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      mode = btn.dataset.mode;
+      $("customPanel").style.display = mode === "custom" ? "block" : "none";
+      $("autoPanel").style.display = mode === "auto" ? "block" : "none";
+    };
+  });
 
   // ---- video info fetch ----
   async function fetchInfo() {
@@ -727,6 +904,17 @@
     if (/youtube\.com|youtu\.be/.test($("url").value)) fetchInfo();
   }, 150));
 
+  // ---- animation picker ----
+  $("animGrid").querySelectorAll(".anim-btn").forEach(btn => {
+    btn.onclick = () => {
+      $("animGrid").querySelectorAll(".anim-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      style.anim = btn.dataset.anim;
+      previewWordIdx = 0;
+      refreshPreview();
+    };
+  });
+
   // ---- colour combos ----
   $("comboGrid").querySelectorAll(".combo-btn").forEach(btn => {
     btn.onclick = () => {
@@ -751,7 +939,7 @@
   $("baseColor").oninput = pickCustomColor;
   $("accentColor").oninput = pickCustomColor;
 
-  // ---- chips & inputs ----
+  // ---- other controls ----
   function bindChips(container, onPick) {
     container.querySelectorAll(".chip").forEach(btn => btn.onclick = () => {
       container.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
@@ -759,7 +947,6 @@
       onPick(btn.dataset.v);
     });
   }
-  bindChips(document.querySelector('[data-key="shadow"]'), v => { style.shadow = v === "on"; refreshPreview(); });
   bindChips(document.querySelector('[data-key="pos"]'), v => { style.pos = v; refreshPreview(); });
   bindChips(document.querySelector('[data-key="upper"]'), v => { style.upper = v === "yes"; refreshPreview(); });
   bindChips($("lenChips"), v => setLen(Number(v)));
@@ -769,10 +956,11 @@
     $("lenChips").querySelectorAll(".chip").forEach(c => c.classList.toggle("active", Number(c.dataset.v) === v));
   }
   $("clipLen").oninput = e => setLen(Number(e.target.value));
-  $("count").oninput = e => $("countVal").textContent = e.target.value;
   $("maxWords").oninput = e => { style.max_words = Number(e.target.value); $("maxWordsVal").textContent = e.target.value; refreshPreview(); };
   $("font").oninput = () => { style.font = $("font").value; refreshPreview(); };
   $("size").oninput = e => { style.size = Number(e.target.value); $("sizeVal").textContent = e.target.value + " px"; refreshPreview(); };
+  $("outline").onchange = () => { style.outline = $("outline").value; style.shadow = style.outline !== "off"; refreshPreview(); };
+  $("animSpeed").onchange = () => { style.anim_speed = $("animSpeed").value; };
   $("script").onchange = () => refreshPreview();
   $("highlightOn").onchange = () => { style.highlight = $("highlightOn").checked; refreshPreview(); };
   $("captionsOn").onchange = () => {
@@ -782,10 +970,10 @@
     $("capPreview").style.display = on ? "block" : "none";
   };
 
-  // ---- live incremental clip slots (never interrupts playing videos!) ----
+  // ---- live incremental clip rendering ----
   const STAGE_TEXT = {
     queued: "Queue mein...",
-    transcribing: "Hinglish captions ban rahi hain...",
+    transcribing: "Animated Hinglish captions ban rahi hain...",
     rendering: "HD 9:16 render ho raha hai...",
   };
 
@@ -793,8 +981,6 @@
     const resEl = $("results");
     lastClips = clips || [];
     const doneByIdx = new Map(lastClips.map(c => [c.index || Number(c.name.match(/\d+/)?.[0] || 0), c]));
-
-    // Ensure a wrapper element exists per slot index
     const list = (slots && slots.length) ? slots : lastClips.map((c, i) => ({ index: c.index || i + 1, start: c.start, end: c.end, duration: c.duration, status: "done" }));
 
     list.forEach(slot => {
@@ -806,19 +992,14 @@
       if (finished) {
         if (!renderedClipUrls.has(finished.url)) {
           renderedClipUrls.add(finished.url);
-          if (!el) {
-            el = document.createElement("div");
-            el.id = slotId;
-            resEl.appendChild(el);
-          }
+          if (!el) { el = document.createElement("div"); el.id = slotId; resEl.appendChild(el); }
           el.className = "clip";
-          const audioBadge = finished.has_audio ? "🔊 Audio" : "🔇 Silent";
           el.innerHTML = `
             <video controls preload="metadata" playsinline src="${finished.url}"></video>
             <div class="clip-meta">
               <div>
                 <strong>Clip ${idx} · ${finished.start} → ${finished.end}</strong>
-                <div class="clip-sub">${finished.duration} · ${finished.resolution} · ${finished.size_mb} MB · ${audioBadge}</div>
+                <div class="clip-sub">${finished.duration} · ${finished.resolution} · ${finished.size_mb} MB · ${finished.has_audio ? "🔊 Audio" : "🔇 Silent"}</div>
               </div>
               <a href="${finished.url}" download="clip_${idx}.mp4">Download</a>
             </div>`;
@@ -827,11 +1008,7 @@
           $("audioTip").style.display = "block";
         }
       } else {
-        if (!el) {
-          el = document.createElement("div");
-          el.id = slotId;
-          resEl.appendChild(el);
-        }
+        if (!el) { el = document.createElement("div"); el.id = slotId; resEl.appendChild(el); }
         el.className = "slot-pending";
         el.innerHTML = `
           <div class="slot-spinner"></div>
@@ -844,7 +1021,6 @@
     $("dlAllBtn").style.display = lastClips.length > 1 ? "inline-block" : "none";
   }
 
-  // ---- start / cancel / poll ----
   function setBusy(busy) {
     $("startBtn").disabled = busy;
     $("progressWrap").style.display = busy ? "block" : "none";
@@ -870,6 +1046,8 @@
         font: $("font").value.trim() || "Arial Black",
         size: Number($("size").value),
         max_words: Number($("maxWords").value),
+        outline: $("outline").value,
+        anim_speed: $("animSpeed").value,
       },
     };
 
@@ -888,7 +1066,7 @@
       const skip = parseTime($("skipTime").value);
       if (skip === null) return setStatus("Start skip time sahi daalo (jaise 0:00 ya 1:30)", "err");
       payload.clip_len = Number($("clipLen").value);
-      payload.count = Number($("count").value);
+      payload.count = clipCount;
       payload.skip = skip;
     }
 
@@ -904,22 +1082,13 @@
 
     try {
       const r = await fetch("/api/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
       const d = await r.json();
-      if (!r.ok) {
-        setStatus(d.error || "Request fail ho gayi", "err");
-        setBusy(false);
-        return;
-      }
-      currentJobId = d.id;
-      pollErrors = 0;
-      poll(d.id);
+      if (!r.ok) { setStatus(d.error || "Request fail ho gayi", "err"); setBusy(false); return; }
+      currentJobId = d.id; pollErrors = 0; poll(d.id);
     } catch {
-      setStatus("Server se connect nahi ho paya.", "err");
-      setBusy(false);
+      setStatus("Server se connect nahi ho paya.", "err"); setBusy(false);
     }
   };
 
@@ -944,26 +1113,14 @@
         $("pctText").textContent = pct + "%";
         syncSlotsAndClips(j.slots, j.clips);
 
-        if (j.status === "done") {
-          clearInterval(pollTimer);
-          setBusy(false);
-          setStatus(j.message);
-        } else if (j.status === "error") {
-          clearInterval(pollTimer);
-          setBusy(false);
-          setStatus(j.message || "Error aa gaya", "err");
-        } else if (j.status === "cancelled") {
-          clearInterval(pollTimer);
-          setBusy(false);
-          setStatus(j.message || "Job cancel kar diya gaya.", "warn");
-        } else {
-          setStatus(j.message || "Processing...");
-        }
+        if (j.status === "done") { clearInterval(pollTimer); setBusy(false); setStatus(j.message); }
+        else if (j.status === "error") { clearInterval(pollTimer); setBusy(false); setStatus(j.message || "Error aa gaya", "err"); }
+        else if (j.status === "cancelled") { clearInterval(pollTimer); setBusy(false); setStatus(j.message || "Job cancel kar diya gaya.", "warn"); }
+        else { setStatus(j.message || "Processing..."); }
       } catch {
         pollErrors += 1;
         if (pollErrors >= 6) {
-          clearInterval(pollTimer);
-          setBusy(false);
+          clearInterval(pollTimer); setBusy(false);
           setStatus("Server connection toot gaya. Page refresh karo.", "err");
         }
       }
@@ -974,11 +1131,8 @@
     lastClips.forEach((c, i) => {
       setTimeout(() => {
         const a = document.createElement("a");
-        a.href = c.url;
-        a.download = `clip_${i + 1}.mp4`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        a.href = c.url; a.download = `clip_${i + 1}.mp4`;
+        document.body.appendChild(a); a.click(); a.remove();
       }, i * 350);
     });
   };

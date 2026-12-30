@@ -58,10 +58,13 @@ COLOUR_COMBOS = {
     "white_cyan": {"base": "#ffffff", "accent": "#22d3ee"},
     "white_pink": {"base": "#ffffff", "accent": "#ff4d8d"},
     "yellow_white": {"base": "#ffd60a", "accent": "#ffffff"},
+    "cyan_pink": {"base": "#22d3ee", "accent": "#ff4d8d"},
     "rainbow": {"base": "#ffffff", "accent": "#ffd60a", "palette": [
         "#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc",
     ]},
 }
+
+ANIM_PRESETS = {"pop", "word_pop", "fade_slide", "glow_pulse", "typewriter", "wave"}
 
 ALLOWED_MODELS = {"tiny", "base", "small", "medium"}
 MAX_JOB_AGE_SEC = 2 * 3600  # auto-cleanup old cloud jobs after 2h
@@ -343,14 +346,30 @@ def resolve_combo(style):
 
 def build_ass(chunks, style, clip_length, script="hinglish"):
     """
-    Renders pure-transparent (NO background box) ASS captions with multi-colour
-    active-word highlighting (viral Shorts/Reels karaoke style).
+    Renders pure-transparent (NO background box) ASS captions with 6 real
+    animation presets + multi-colour active-word highlighting:
+      - pop        : bounce zoom-in on active spoken word (viral Reels)
+      - word_pop   : 1 punchy word at a time with zoom burst + fade
+      - fade_slide : smooth slide-up + fade-in line with active colour pop
+      - glow_pulse : glowing neon halo pulsing on active spoken word
+      - typewriter : word-by-word progressive reveal (upcoming words hidden)
+      - wave       : playful tilt bounce on active spoken word
     """
     font = safe_font(style.get("font") or "Arial Black", script=script)
-    size = int(clamp(int(style.get("size", 28)), 12, 72) * 3)
+    base_size_px = int(clamp(int(style.get("size", 28)), 12, 72))
+    anim = (style.get("anim") or "pop").strip().lower()
+    if anim not in ANIM_PRESETS:
+        anim = "pop"
+    speed = (style.get("anim_speed") or "snappy").strip().lower()
+    t_up = 75 if speed == "snappy" else 130
+    t_settle = 165 if speed == "snappy" else 260
+
+    # Single-word punch looks way better slightly larger
+    size = int(base_size_px * (3.65 if anim == "word_pop" else 3.0))
     base_hex, accent_hex, rainbow = resolve_combo(style)
     primary = hex_to_ass(base_hex, alpha=0)
     base_tag = hex_to_ass_bgr(base_hex)
+    outline_strength = (style.get("outline") or "").strip().lower()
     shadow_on = bool(style.get("shadow", True))
     pos = (style.get("pos") or "bottom").strip().lower()
     upper = bool(style.get("upper", False))
@@ -359,20 +378,22 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
     # Strictly ZERO background box (BorderStyle=1)
     border_style = 1
     outline_col = "&H00000000"
-    if shadow_on:
-        outline = 5
-        shadow = 2
-        back_col = "&H80000000"  # soft drop shadow only (NOT a box)
+    if outline_strength == "off" or (not outline_strength and not shadow_on):
+        outline, shadow, back_col = 0, 0, "&HFF000000"
+    elif outline_strength == "thin":
+        outline, shadow, back_col = 3, 2, "&H80000000"
+    elif outline_strength == "thick":
+        outline, shadow, back_col = 8, 3, "&H60000000"
     else:
-        outline = 0
-        shadow = 0
-        back_col = "&HFF000000"
+        outline, shadow, back_col = 5, 2, "&H80000000"
 
     alignment, margin_v = {
         "top": (8, 220),
         "middle": (5, 0),
         "bottom": (2, 320),
     }.get(pos, (2, 320))
+    y_target = {"top": 220, "middle": 960, "bottom": 1920 - margin_v}.get(pos, 1600)
+    y_from = y_target + (48 if pos != "top" else -48)
 
     header = (
         "[Script Info]\n"
@@ -395,6 +416,36 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
     prev_end = 0.0
     word_counter = 0
 
+    def pick_accent(idx):
+        if rainbow:
+            return rainbow[idx % len(rainbow)]
+        return accent_hex
+
+    # --- Special mode: Single Word Punch (1 big animated word at a time) ---
+    if anim == "word_pop":
+        flat = [w for ch in chunks for w in ch]
+        for i, w in enumerate(flat):
+            t = clean_ass_text(w["text"])
+            if upper:
+                t = t.upper()
+            if not t:
+                continue
+            ws = max(prev_end, max(0.0, float(w["start"])))
+            we = min(clip_length, max(ws + 0.18, float(w["end"])))
+            if we <= ws:
+                continue
+            col_tag = hex_to_ass_bgr(pick_accent(i) if (highlight_on or rainbow) else base_hex)
+            fx = (
+                f"{{\\fad(45,45)\\c{col_tag}"
+                f"\\fscx72\\fscy72"
+                f"\\t(0,{t_up},\\fscx122\\fscy122)"
+                f"\\t({t_up},{t_settle},\\fscx100\\fscy100)}}"
+            )
+            lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{fx}{t}")
+            prev_end = we
+        return header + "\n".join(lines) + "\n"
+
+    # --- Chunk-based animations ---
     for chunk in chunks:
         if not chunk:
             continue
@@ -409,24 +460,7 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
         if not any(texts):
             continue
 
-        if not highlight_on or len(chunk) == 1:
-            hi_hex = rainbow[word_counter % len(rainbow)] if rainbow else accent_hex
-            word_counter += 1
-            if rainbow:
-                rendered = []
-                for idx, t in enumerate(texts):
-                    col = hex_to_ass_bgr(rainbow[(word_counter + idx) % len(rainbow)])
-                    rendered.append(f"{{\\c{col}}}{t}")
-                line_txt = " ".join(rendered)
-            elif highlight_on:
-                line_txt = f"{{\\c{hex_to_ass_bgr(hi_hex)}}}{' '.join(texts)}"
-            else:
-                line_txt = " ".join(texts)
-            lines.append(f"Dialogue: 0,{ass_time(c_start)},{ass_time(c_end)},Default,,0,0,0,,{line_txt}")
-            prev_end = c_end
-            continue
-
-        # Multi-colour active word highlight: emit one sub-event per spoken word in the chunk
+        # Emit word-timed sub-events for dynamic active-word animation
         for i, w in enumerate(chunk):
             ws = c_start if i == 0 else max(c_start, min(c_end - 0.05, float(w["start"])))
             if i < len(chunk) - 1:
@@ -437,16 +471,69 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
             if we <= ws:
                 continue
 
+            prefix = ""
+            if anim == "fade_slide" and i == 0:
+                prefix = f"{{\\fad(120,0)\\move(540,{y_from},540,{y_target},0,{t_settle})}}"
+            elif anim == "fade_slide":
+                prefix = f"{{\\pos(540,{y_target})}}"
+
             parts = []
             for j, t in enumerate(texts):
-                if j == i:
-                    hi_hex = rainbow[(word_counter + i) % len(rainbow)] if rainbow else accent_hex
-                    hi_tag = hex_to_ass_bgr(hi_hex)
-                    # Bright accent colour + subtle pop scale on active spoken word
-                    parts.append(f"{{\\c{hi_tag}\\fscx108\\fscy108}}{t}{{\\c{base_tag}\\fscx100\\fscy100}}")
+                hi_tag = hex_to_ass_bgr(pick_accent(word_counter + j))
+                is_active = (j == i) and (highlight_on or rainbow)
+                reset_blur = f"\\3c&H000000&\\bord{outline}\\blur0"
+
+                if anim == "typewriter":
+                    if j > i:
+                        parts.append(f"{{\\alpha&HFF&}}{t}{{\\alpha&H00&}}")
+                    elif is_active:
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx85\\fscy85"
+                            f"\\t(0,{t_up},\\fscx116\\fscy116)"
+                            f"\\t({t_up},{t_settle},\\fscx104\\fscy104)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    else:
+                        parts.append(f"{{\\c{base_tag}}}{t}")
+                elif is_active:
+                    if anim == "glow_pulse":
+                        glow_bord = max(outline + 2, 6)
+                        parts.append(
+                            f"{{\\c&HFFFFFF&\\3c{hi_tag}\\bord{glow_bord}\\blur2.5"
+                            f"\\fscx100\\fscy100"
+                            f"\\t(0,{t_up},\\fscx118\\fscy118\\blur4)"
+                            f"\\t({t_up},{t_settle},\\fscx108\\fscy108\\blur2.2)}}"
+                            f"{t}{{\\c{base_tag}{reset_blur}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "wave":
+                        tilt = -5 if ((word_counter + i) % 2 == 0) else 5
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx95\\fscy95\\frz0"
+                            f"\\t(0,{t_up},\\fscx124\\fscy124\\frz{tilt})"
+                            f"\\t({t_up},{t_settle},\\fscx108\\fscy108\\frz{tilt // 2})}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100\\frz0}}"
+                        )
+                    elif anim == "fade_slide":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx104\\fscy104"
+                            f"\\t(0,{t_up},\\fscx116\\fscy116)"
+                            f"\\t({t_up},{t_settle},\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    else:  # default: pop (viral bounce)
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx100\\fscy100"
+                            f"\\t(0,{t_up},\\fscx128\\fscy128)"
+                            f"\\t({t_up},{t_settle},\\fscx108\\fscy108)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
                 else:
-                    parts.append(t)
-            lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{' '.join(parts)}")
+                    if rainbow and not highlight_on:
+                        parts.append(f"{{\\c{hi_tag}}}{t}{{\\c{base_tag}}}")
+                    else:
+                        parts.append(t)
+
+            lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{prefix}{' '.join(parts)}")
         word_counter += len(chunk)
         prev_end = c_end
 

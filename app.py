@@ -8,14 +8,17 @@ YT Clipper - High-quality 9:16 Shorts generator with:
 """
 import gc
 import glob
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import wave
@@ -84,7 +87,104 @@ def clamp(v, lo, hi):
 
 
 def valid_url(url):
+    u = (url or "").strip()
+    if not u:
+        return False
+    try:
+        p = urllib.parse.urlparse(u)
+        return p.scheme in ("http", "https") and bool(p.netloc)
+    except ValueError:
+        return False
+
+
+def is_youtube_url(url):
     return bool(YT_RE.search(url or ""))
+
+
+def is_safe_public_url(url):
+    """Blocks loopback, private, link-local, and metadata IPs (SSRF protection)."""
+    try:
+        p = urllib.parse.urlparse(url)
+        if p.scheme not in ("http", "https") or not p.hostname:
+            return False
+        infos = socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+                return False
+        return bool(infos)
+    except (ValueError, socket.gaierror, OSError):
+        return False
+
+
+def to_direct_media_url(url):
+    """Converts Google Drive / Dropbox share URLs or direct video URLs -> direct download URL or None."""
+    u = (url or "").strip()
+    # Google Drive share link
+    gd = re.search(r"drive\.google\.com/(?:file/d/|open\?id=|uc\?.*id=)([A-Za-z0-9_-]{15,})", u)
+    if gd:
+        return f"https://drive.google.com/uc?export=download&id={gd.group(1)}"
+    # Dropbox share link
+    if "dropbox.com/" in u:
+        parsed = urllib.parse.urlparse(u)
+        qs = urllib.parse.parse_qs(parsed.query)
+        qs["dl"] = ["1"]
+        return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(qs, doseq=True)))
+    # Direct video file link
+    path_low = urllib.parse.urlparse(u).path.lower()
+    if any(path_low.endswith(ext) for ext in (".mp4", ".mov", ".mkv", ".webm", ".m4v")):
+        return u
+    return None
+
+
+def download_direct_url(url, job_dir, job_id):
+    """Streams a direct MP4 / Google Drive / Dropbox video URL safely (max 500MB)."""
+    if not is_safe_public_url(url):
+        raise RuntimeError("Ye URL secure/public nahi hai. Sirf public video link use karo.")
+    max_bytes = 500 * 1024 * 1024
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 YT-Clipper/1.0"})
+    out_path = os.path.join(job_dir, "source.mp4")
+
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        final_url = resp.geturl()
+        if not is_safe_public_url(final_url):
+            raise RuntimeError("Redirect target blocked for security.")
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "text/html" in ctype:
+            raise RuntimeError(
+                "Ye link direct video file nahi hai (Google Drive mein file 'Anyone with the link' public honi chahiye, ya Upload File use karo)."
+            )
+        total = int(resp.headers.get("Content-Length") or 0)
+        if total > max_bytes:
+            raise RuntimeError("Video 500 MB se badi hai — chhoti video ya Upload File use karo.")
+
+        got = 0
+        with open(out_path, "wb") as f:
+            while True:
+                if is_cancelled(job_id):
+                    raise RuntimeError("Job cancel kar diya gaya.")
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > max_bytes:
+                    raise RuntimeError("Video 500 MB limit cross kar gayi.")
+                f.write(chunk)
+                if total > 0:
+                    pct = int(clamp((got / total) * 100, 0, 100))
+                    update_job(
+                        job_id,
+                        status="downloading",
+                        progress=5 + int(pct * 0.30),
+                        message=f"Direct link se download ho raha hai... {pct}%",
+                    )
+
+    if not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+        raise RuntimeError("Downloaded file empty mili.")
+    media = probe_media(out_path)
+    if media["duration"] <= 0 or media["width"] <= 0:
+        raise RuntimeError("Ye URL valid video file nahi hai.")
+    return out_path, media["duration"], media
 
 
 def normalize_yt_url(url):
@@ -603,9 +703,14 @@ def _clean_partial_sources(job_dir):
 
 
 def download_video(url, job_dir, quality_key, job_id):
+    # Handle Google Drive / Dropbox / direct .mp4 URLs directly (works 100% on Render!)
+    direct = to_direct_media_url(url)
+    if direct:
+        return download_direct_url(direct, job_dir, job_id)
+
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     h = q["height"]
-    norm_url = normalize_yt_url(url)
+    norm_url = normalize_yt_url(url) if is_youtube_url(url) else url.strip()
 
     format_attempts = [
         f"bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b",
@@ -1135,7 +1240,19 @@ def healthz():
 def video_info():
     url = (request.args.get("url") or "").strip()
     if not valid_url(url):
-        return jsonify(error="Sahi YouTube link daalo"), 400
+        return jsonify(error="Sahi video link daalo"), 400
+    if to_direct_media_url(url):
+        return jsonify(
+            title="Direct Video / Cloud Link",
+            uploader="Direct Link (Cloud Ready ✓)",
+            duration=0,
+            duration_str="Auto-detect",
+            thumbnail="",
+            max_height=0,
+            is_live=False,
+        )
+    if not is_youtube_url(url):
+        return jsonify(error="Info preview sirf YouTube links ke liye hai — direct MP4/Drive/Dropbox link par seedha 'Clips Banao' dabao!"), 400
     opts = {
         "noplaylist": True,
         "quiet": True,
@@ -1208,7 +1325,7 @@ def create_job():
         if not find_upload_file(upload_id):
             return jsonify(error="Uploaded video expire ho gayi. Dobara upload karo."), 400
     elif not valid_url(url):
-        return jsonify(error="Sahi YouTube link daalo ya video file upload karo"), 400
+        return jsonify(error="Sahi video link daalo (YouTube, Google Drive, Dropbox, direct MP4) ya file upload karo"), 400
 
     mode = (data.get("mode") or "custom").strip().lower()
     if mode not in ("custom", "auto"):

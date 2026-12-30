@@ -32,6 +32,7 @@ OUT_DIR = os.path.join(BASE, "outputs")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="")
+app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB direct upload cap
 
 JOBS = {}
 JOBS_LOCK = threading.Lock()
@@ -44,6 +45,7 @@ YT_RE = re.compile(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([A-Za-z0-9_-]{11})")
 JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 CLIP_NAME_RE = re.compile(r"^clip_\d{1,3}\.mp4$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+UPLOAD_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
 
 QUALITY_PRESETS = {
     "ultra": {"height": 1440, "crf": "16", "preset": "medium", "audio_br": "256k"},
@@ -166,17 +168,29 @@ def clean_ass_text(text):
     )
 
 
+def detect_js_runtimes():
+    """Returns yt-dlp js_runtimes config for whichever official JS runtime is available."""
+    runtimes = {}
+    if shutil.which("deno"):
+        runtimes["deno"] = {}
+    elif shutil.which("node"):
+        runtimes["node"] = {}
+    return runtimes
+
+
 def friendly_yt_error(exc):
     msg = str(exc or "")
     low = msg.lower()
+    if "failed to extract any player response" in low:
+        return "YouTube ne is video player response ko block kar diya (cloud server IP par aksar hota hai). 'Upload Video' tab se video file directly upload karo ya local app (http://127.0.0.1:5000) use karo."
     if "403" in low or "forbidden" in low:
-        return "YouTube ne download temporarily block kiya (HTTP 403). Dobara try karo ya thodi der baad retry karo."
+        return "YouTube ne download temporarily block kiya (HTTP 403). Dobara try karo ya 'Upload Video' tab use karo."
     if "private video" in low:
         return "Ye video private hai, download nahi ho sakti."
     if "unavailable" in low or "removed" in low:
         return "Ye video available nahi hai ya delete ho chuki hai."
     if "sign in" in low or "age" in low or "confirm you're not a bot" in low:
-        return "YouTube verification / login maang raha hai is video ya server IP par."
+        return "YouTube verification / login maang raha hai is server IP par. 'Upload Video' tab se file upload karke instant clip banao!"
     if "live" in low and "ended" not in low:
         return "Live stream abhi chal rahi hai; stream khatam hone ke baad clip banao."
     if "timed out" in low or "connection" in low or "network" in low:
@@ -623,6 +637,9 @@ def download_video(url, job_dir, quality_key, job_id):
             "socket_timeout": 30,
             "progress_hooks": [hook],
         }
+        js_rt = detect_js_runtimes()
+        if js_rt:
+            opts["js_runtimes"] = js_rt
 
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -790,9 +807,22 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         raise RuntimeError(f"Clip {name} sahi se save nahi ho paya.")
 
 
+def find_upload_file(upload_id):
+    if not upload_id or not JOB_ID_RE.match(upload_id):
+        return None
+    up_dir = os.path.join(OUT_DIR, f"up_{upload_id}")
+    if not os.path.isdir(up_dir):
+        return None
+    for p in glob.glob(os.path.join(up_dir, "source.*")):
+        if os.path.isfile(p) and os.path.getsize(p) > 0:
+            return p
+    return None
+
+
 def run_job(job_id, cfg):
     job_dir = os.path.join(OUT_DIR, job_id)
     os.makedirs(job_dir, exist_ok=True)
+    upload_dir = None
     try:
         with PIPE_LOCK:
             prune_old_jobs()
@@ -800,8 +830,19 @@ def run_job(job_id, cfg):
                 update_job(job_id, status="cancelled", progress=0, message="Job cancel kar diya gaya.")
                 return
 
-            update_job(job_id, status="downloading", progress=3, message="Video download shuru ho raha hai...")
-            src, duration, media = download_video(cfg["url"], job_dir, cfg["quality"], job_id)
+            if cfg.get("upload_id"):
+                src = find_upload_file(cfg["upload_id"])
+                if not src:
+                    raise RuntimeError("Uploaded video file nahi mili. Dobara upload karo.")
+                upload_dir = os.path.dirname(src)
+                media = probe_media(src)
+                duration = media["duration"]
+                if duration <= 0:
+                    raise RuntimeError("Uploaded video valid nahi hai ya duration nahi mili.")
+                update_job(job_id, status="cutting", progress=36, message="Uploaded video ready hai — clips bana rahe hain!")
+            else:
+                update_job(job_id, status="downloading", progress=3, message="Video download shuru ho raha hai...")
+                src, duration, media = download_video(cfg["url"], job_dir, cfg["quality"], job_id)
 
             if is_cancelled(job_id):
                 raise RuntimeError("Job cancel kar diya gaya.")
@@ -917,6 +958,8 @@ def run_job(job_id, cfg):
             update_job(job_id, status="error", progress=0, message=str(ex) or "Kuch galat ho gaya.")
     finally:
         cleanup_temp(job_dir, keep_clips=True)
+        if upload_dir and os.path.isdir(upload_dir):
+            shutil.rmtree(upload_dir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- routes
@@ -947,6 +990,9 @@ def video_info():
         "no_warnings": True,
         "socket_timeout": 20,
     }
+    js_rt = detect_js_runtimes()
+    if js_rt:
+        opts["js_runtimes"] = js_rt
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(normalize_yt_url(url), download=False)
@@ -966,12 +1012,51 @@ def video_info():
         return jsonify(error=friendly_yt_error(exc)), 400
 
 
+@app.route("/api/upload", methods=["POST"])
+def upload_video():
+    if "file" not in request.files:
+        return jsonify(error="Koi video file select nahi hui"), 400
+    f = request.files["file"]
+    if not f or not f.filename:
+        return jsonify(error="Koi video file select nahi hui"), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in UPLOAD_EXTS:
+        return jsonify(error="Sirf video files supported hain (.mp4, .mov, .mkv, .webm)"), 400
+
+    upload_id = uuid.uuid4().hex[:12]
+    up_dir = os.path.join(OUT_DIR, f"up_{upload_id}")
+    os.makedirs(up_dir, exist_ok=True)
+    save_path = os.path.join(up_dir, f"source{ext}")
+    try:
+        f.save(save_path)
+        media = probe_media(save_path)
+        if media["duration"] <= 0 or media["width"] <= 0:
+            shutil.rmtree(up_dir, ignore_errors=True)
+            return jsonify(error="Ye video file corrupt hai ya read nahi ho payi"), 400
+        return jsonify(
+            upload_id=upload_id,
+            filename=os.path.basename(f.filename),
+            duration=media["duration"],
+            duration_str=fmt_time(media["duration"]),
+            width=media["width"],
+            height=media["height"],
+            has_audio=media["has_audio"],
+        )
+    except Exception as exc:  # noqa: BLE001
+        shutil.rmtree(up_dir, ignore_errors=True)
+        return jsonify(error=f"Upload error: {exc}"), 500
+
+
 @app.route("/api/jobs", methods=["POST"])
 def create_job():
     data = request.get_json(force=True, silent=True) or {}
+    upload_id = (data.get("upload_id") or "").strip()
     url = (data.get("url") or "").strip()
-    if not valid_url(url):
-        return jsonify(error="Sahi YouTube link daalo"), 400
+    if upload_id:
+        if not find_upload_file(upload_id):
+            return jsonify(error="Uploaded video expire ho gayi. Dobara upload karo."), 400
+    elif not valid_url(url):
+        return jsonify(error="Sahi YouTube link daalo ya video file upload karo"), 400
 
     mode = (data.get("mode") or "custom").strip().lower()
     if mode not in ("custom", "auto"):
@@ -998,6 +1083,7 @@ def create_job():
 
     cfg = {
         "url": url,
+        "upload_id": upload_id or None,
         "mode": mode,
         "quality": quality,
         "framing": framing,

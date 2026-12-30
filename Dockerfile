@@ -5,6 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HUB_DISABLE_SYMLINKS_WARNING=1 \
     WHISPER_MODEL=tiny
 
+# Official Deno binary (default JS runtime required by yt-dlp for YouTube extraction)
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
+
 # ffmpeg (with libass) + DejaVu/Noto fonts so captions render cleanly on Linux
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \

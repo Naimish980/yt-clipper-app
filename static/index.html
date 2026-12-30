@@ -444,10 +444,19 @@
         </div>
       </div>
 
+      <label>Clip Selection Mode</label>
+      <div class="chips scroll-strip" id="modeChips">
+        <button class="chip active" type="button" data-mode="best">🔥 Best Parts (AI)</button>
+        <button class="chip" type="button" data-mode="auto">Equal Split</button>
+        <button class="chip" type="button" data-mode="custom">⏱ Custom Times</button>
+      </div>
+      <p class="muted" id="modeHint">Audio peaks + scene action analyse karke video ke <b>BEST viral moments</b> khud pick karega!</p>
+
       <details class="more" id="timeDetails">
-        <summary>⏱ Custom Start / End Time set karo (optional)</summary>
+        <summary>⏱ Custom Start / End Time &amp; Best-Part Preview</summary>
+        <button class="btn-sec" id="analyzeBtn" type="button" style="width:100%;margin:4px 0 8px">🔥 Analyze Uploaded Video &amp; Fill Best Parts</button>
         <div class="ranges" id="ranges"></div>
-        <p class="muted">Khud Start (`0:30`), End (`1:00`) ya Seconds badal sakte ho. Default Auto-Spread use hoga.</p>
+        <p class="muted">Khud Start (<code>0:30</code>), End (<code>1:00</code>) ya Seconds badal sakte ho.</p>
       </details>
 
       <label>Font Chuno (22 Fonts)</label>
@@ -701,6 +710,7 @@
   };
 
   let uploadedId = null;
+  let clipMode = "best";
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -843,7 +853,7 @@
       $("vSub").textContent = `${d.duration_str} · ${d.width}×${d.height} · ${d.has_audio ? "🔊 Audio" : "🔇 Silent"}`;
       $("videoCard").classList.add("show");
       $("srcBadge").textContent = "Uploaded ✓";
-      setStatus(`Ready! Ab Clips Banao dabao.`);
+      setStatus("🔥 Video ready! 'Clips Banao' dabao — AI best parts khud pick karega!");
     } catch { setStatus("Upload error — dubara try karo.", "err"); }
     finally { $("uploadBtn").disabled = false; $("uploadBtn").textContent = "Upload File"; }
   }
@@ -921,7 +931,70 @@
     };
   });
 
-  $("timeDetails").ontoggle = () => { useCustomTimes = $("timeDetails").open; };
+  const MODE_HINTS = {
+    best: "Audio peaks + scene action analyse karke video ke BEST viral moments khud pick karega!",
+    auto: "Poori video mein barabar gap ke saath clips banengi.",
+    custom: "Neeche exact Start / End time khud set karo (ya Analyze button dabao).",
+  };
+  $("modeChips").querySelectorAll(".chip").forEach(b => {
+    b.onclick = () => {
+      $("modeChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      clipMode = b.dataset.mode;
+      useCustomTimes = clipMode === "custom";
+      $("modeHint").textContent = MODE_HINTS[clipMode] || "";
+      if (clipMode === "custom") $("timeDetails").open = true;
+    };
+  });
+
+  $("timeDetails").ontoggle = () => {
+    if ($("timeDetails").open && clipMode !== "custom") {
+      // Opening drawer doesn't force custom until they pick Custom Times or Analyze
+    }
+  };
+
+  // ---- Analyze uploaded video & pre-fill best highlight timestamps ----
+  $("analyzeBtn").onclick = async () => {
+    if (!uploadedId) return setStatus("Pehle video file upload karo, phir Analyze dabao!", "warn");
+    $("analyzeBtn").disabled = true;
+    $("analyzeBtn").textContent = "Analyzing best moments...";
+    setStatus("🔥 Video ke best moments analyse ho rahe hain...");
+    try {
+      const r = await fetch("/api/analyze", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          upload_id: uploadedId,
+          count: clipCount,
+          clip_len: clipDur,
+          skip: parseTime($("skipTime").value) || 0,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Analysis fail hui", "err"); return; }
+      const list = d.highlights || [];
+      if (!list.length) { setStatus("Highlights nahi mile — clip duration chhoti try karo.", "warn"); return; }
+      setCount(list.length);
+      [...rangesEl.children].forEach((row, i) => {
+        const h = list[i];
+        if (!h) return;
+        row.querySelector(".r-start").value = h.start_str;
+        row.querySelector(".r-end").value = h.end_str;
+        row.querySelector(".r-dur").value = h.duration;
+        row.querySelector("span").textContent = `Clip ${i + 1} · 🔥${h.score}`;
+      });
+      // Switch to custom mode so user's inspected/tweaked timestamps are used directly
+      clipMode = "custom";
+      useCustomTimes = true;
+      $("modeChips").querySelectorAll(".chip").forEach(x => x.classList.toggle("active", x.dataset.mode === "custom"));
+      $("modeHint").textContent = `🔥 Top ${list.length} best moments fill ho gaye! Time check karo aur 'Clips Banao' dabao.`;
+      setStatus(`🔥 ${list.length} best parts mil gaye! Ab 'Clips Banao' dabao.`);
+    } catch {
+      setStatus("Analysis error — server check karo.", "err");
+    } finally {
+      $("analyzeBtn").disabled = false;
+      $("analyzeBtn").textContent = "🔥 Analyze Uploaded Video & Fill Best Parts";
+    }
+  };
 
   function syncRanges() {
     while (rangesEl.children.length > clipCount) rangesEl.lastElementChild.remove();
@@ -1013,10 +1086,12 @@
           renderedUrls.add(done.url);
           if (!el) { el = document.createElement("div"); el.id = id; resEl.appendChild(el); }
           el.className = "clip";
+          const scoreTag = done.score ? ` · 🔥${done.score}` : "";
+          const reasonTag = (done.reason && done.reason !== "Custom" && done.reason !== "Auto") ? ` · ${done.reason}` : "";
           el.innerHTML = `
             <video controls preload="metadata" playsinline src="${done.url}"></video>
             <div class="clip-meta">
-              <div><strong>Clip ${idx}</strong><div class="clip-sub">${done.start}→${done.end} · ${done.size_mb}MB ${done.has_audio ? "🔊" : "🔇"}</div></div>
+              <div><strong>Clip ${idx}${scoreTag}</strong><div class="clip-sub">${done.start}→${done.end}${reasonTag} · ${done.size_mb}MB ${done.has_audio ? "🔊" : "🔇"}</div></div>
               <a href="${done.url}" download="clip_${idx}.mp4">Save</a>
             </div>`;
           const v = el.querySelector("video"); if (v) { v.muted = false; v.volume = 1.0; }
@@ -1024,7 +1099,8 @@
       } else {
         if (!el) { el = document.createElement("div"); el.id = id; resEl.appendChild(el); }
         el.className = "slot-pending";
-        el.innerHTML = `<div class="slot-spinner"></div><strong style="font-size:12.5px">Clip ${idx}</strong><span style="font-size:11px;color:var(--warn)">${STAGE_TEXT[slot.status] || "Working..."}</span><span class="muted">${slot.start}→${slot.end}</span>`;
+        const scoreTag = slot.score ? ` · 🔥${slot.score}` : "";
+        el.innerHTML = `<div class="slot-spinner"></div><strong style="font-size:12.5px">Clip ${idx}${scoreTag}</strong><span style="font-size:11px;color:var(--warn)">${STAGE_TEXT[slot.status] || "Working..."}</span><span class="muted">${slot.start}→${slot.end}</span>`;
       }
     });
     $("dlAllBtn").style.display = lastClips.length > 1 ? "inline-block" : "none";
@@ -1043,7 +1119,7 @@
     const payload = {
       url: uploadedId ? "" : url,
       upload_id: uploadedId || "",
-      mode: useCustomTimes ? "custom" : "auto",
+      mode: clipMode,
       quality: $("quality").value,
       framing: $("framing").value,
       script: $("script").value,
@@ -1053,7 +1129,7 @@
       style: { ...style, bg: "none", font: $("font").value.trim() || "Poppins ExtraBold" },
     };
 
-    if (useCustomTimes) {
+    if (clipMode === "custom") {
       const ranges = [];
       for (const [i, r] of [...rangesEl.children].entries()) {
         const s = parseTime(r.querySelector(".r-start").value);

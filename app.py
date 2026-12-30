@@ -32,6 +32,7 @@ import yt_dlp
 from faster_whisper import WhisperModel
 
 from hinglish import to_hinglish
+from highlights import find_best_highlights
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(BASE, "outputs")
@@ -1241,31 +1242,61 @@ def run_job(job_id, cfg):
             if is_cancelled(job_id):
                 raise RuntimeError("Job cancel kar diya gaya.")
 
+            meta_plan = None
             if cfg["mode"] == "custom":
-                plan = sanitize_custom_ranges(cfg["ranges"], duration)
-                if not plan:
+                raw_plan = sanitize_custom_ranges(cfg["ranges"], duration)
+                if not raw_plan:
                     raise RuntimeError(
                         f"Selected time range video length ({fmt_time(duration)}) ke bahar hai."
                     )
+                meta_plan = [{"start": s, "end": e, "score": None, "reason": "Custom"} for s, e in raw_plan]
+            elif cfg["mode"] == "best":
+                update_job(
+                    job_id,
+                    status="analyzing",
+                    progress=36,
+                    message="🔥 Video ke BEST moments dhoond rahe hain (audio peaks + scene action)...",
+                )
+                found = find_best_highlights(
+                    src,
+                    duration,
+                    count=cfg["count"],
+                    clip_len=cfg["clip_len"],
+                    skip=cfg["skip"],
+                    has_audio=bool(media.get("has_audio")),
+                    low_ram=IS_RENDER,
+                )
+                if not found:
+                    raise RuntimeError(f"Video ({fmt_time(duration)}) bahut chhoti hai highlights ke liye.")
+                meta_plan = found
             else:
-                plan = plan_auto_clips(duration, cfg["count"], cfg["clip_len"], cfg["skip"])
-                if not plan:
+                raw_plan = plan_auto_clips(duration, cfg["count"], cfg["clip_len"], cfg["skip"])
+                if not raw_plan:
                     raise RuntimeError(
                         f"Video ({fmt_time(duration)}) is skip time ({fmt_time(cfg['skip'])}) ke liye chhoti hai."
                     )
+                meta_plan = [{"start": s, "end": e, "score": None, "reason": "Auto"} for s, e in raw_plan]
 
+            plan = [(m["start"], m["end"]) for m in meta_plan]
             total_clips = len(plan)
             slots = [
                 {
                     "index": i,
-                    "start": fmt_time(s),
-                    "end": fmt_time(e),
-                    "duration": f"{int(round(e - s))}s",
+                    "start": fmt_time(m["start"]),
+                    "end": fmt_time(m["end"]),
+                    "duration": f"{int(round(m['end'] - m['start']))}s",
+                    "score": m.get("score"),
+                    "reason": m.get("reason") or "",
                     "status": "queued",
                 }
-                for i, (s, e) in enumerate(plan, 1)
+                for i, m in enumerate(meta_plan, 1)
             ]
-            update_job(job_id, slots=slots, progress=38, message=f"{total_clips} clips render hone ke liye ready!")
+            msg_ready = (
+                f"🔥 {total_clips} BEST highlights mil gaye! Clips render ho rahi hain..."
+                if cfg["mode"] == "best"
+                else f"{total_clips} clips render hone ke liye ready!"
+            )
+            update_job(job_id, slots=slots, progress=38, message=msg_ready)
 
             captions_on = bool(cfg.get("captions_on", True))
             script = cfg.get("script", "hinglish")
@@ -1328,6 +1359,8 @@ def run_job(job_id, cfg):
                     "size_mb": size_mb,
                     "resolution": "1080×1920",
                     "has_audio": bool(out_meta.get("has_audio")),
+                    "score": meta_plan[i - 1].get("score"),
+                    "reason": meta_plan[i - 1].get("reason") or "",
                     "url": f"/outputs/{job_id}/{name}",
                 }
 
@@ -1456,6 +1489,49 @@ def upload_video():
         return jsonify(error=f"Upload error: {exc}"), 500
 
 
+@app.route("/api/analyze", methods=["POST"])
+def analyze_upload():
+    """Analyzes an already-uploaded video and returns the top N best highlight timestamps."""
+    data = request.get_json(force=True, silent=True) or {}
+    upload_id = (data.get("upload_id") or "").strip()
+    src = find_upload_file(upload_id)
+    if not src:
+        return jsonify(error="Pehle video upload karo"), 400
+    try:
+        count = clamp(int(data.get("count", 3)), 1, 20)
+        clip_len = clamp(int(parse_time_sec(data.get("clip_len", 30)) or 30), 5, 300)
+        skip = clamp(float(parse_time_sec(data.get("skip", 0)) or 0), 0.0, 14400.0)
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid analyze settings"), 400
+
+    media = probe_media(src)
+    if media["duration"] <= 0:
+        return jsonify(error="Video duration read nahi ho payi"), 400
+
+    highlights = find_best_highlights(
+        src,
+        media["duration"],
+        count=count,
+        clip_len=clip_len,
+        skip=skip,
+        has_audio=bool(media.get("has_audio")),
+        low_ram=IS_RENDER,
+    )
+    out = [
+        {
+            "start": h["start"],
+            "end": h["end"],
+            "start_str": fmt_time(h["start"]),
+            "end_str": fmt_time(h["end"]),
+            "duration": int(round(h["end"] - h["start"])),
+            "score": h["score"],
+            "reason": h["reason"],
+        }
+        for h in highlights
+    ]
+    return jsonify(highlights=out, duration=media["duration"])
+
+
 @app.route("/api/jobs", methods=["POST"])
 def create_job():
     data = request.get_json(force=True, silent=True) or {}
@@ -1467,9 +1543,9 @@ def create_job():
     elif not valid_url(url):
         return jsonify(error="Sahi video link daalo (YouTube, Google Drive, Dropbox, direct MP4) ya file upload karo"), 400
 
-    mode = (data.get("mode") or "custom").strip().lower()
-    if mode not in ("custom", "auto"):
-        mode = "custom"
+    mode = (data.get("mode") or "best").strip().lower()
+    if mode not in ("best", "custom", "auto"):
+        mode = "best"
 
     quality = (data.get("quality") or "high").strip().lower()
     if quality not in QUALITY_PRESETS:

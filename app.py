@@ -77,6 +77,8 @@ COLOUR_COMBOS = {
 ANIM_PRESETS = {
     "pop", "word_pop", "fade_slide", "glow_pulse", "typewriter", "wave",
     "zoom_blur", "shake", "stretch", "underline", "color_flash", "drop_in",
+    "glitch", "blur_in", "flip_x", "flip_y", "elastic", "fade_pop",
+    "tracking", "heartbeat", "tilt_slam", "rainbow_wave", "outline_pop", "spotlight",
 }
 
 ALLOWED_MODELS = {"tiny", "base", "small", "medium"}
@@ -702,6 +704,96 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
                             f"\\t({t_up},{t_settle},\\fscx104\\fscy104)}}"
                             f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
                         )
+                    elif anim == "glitch":
+                        g_col = hex_to_ass_bgr("#ff006e") if accent_hex.lower() != "#ff006e" else hex_to_ass_bgr("#00f5d4")
+                        parts.append(
+                            f"{{\\c{g_col}\\fscx128\\fscy90\\frz-6\\fax0.25"
+                            f"\\t(0,45,\\c&H00F5D4&\\fscx95\\fscy120\\frz5\\fax-0.25)"
+                            f"\\t(45,95,\\c{hi_tag}\\fscx118\\fscy105\\frz-2\\fax0.1)"
+                            f"\\t(95,150,\\c{hi_tag}\\fscx106\\fscy106\\frz0\\fax0)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100\\frz0\\fax0}}"
+                        )
+                    elif anim == "blur_in":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\blur10\\fscx122\\fscy122"
+                            f"\\t(0,{t_settle},\\blur0\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\blur0\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "flip_x":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fry88\\fscx118\\fscy118"
+                            f"\\t(0,{t_settle},\\fry0\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\fry0\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "flip_y":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\frx88\\fscx118\\fscy118"
+                            f"\\t(0,{t_settle},\\frx0\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\frx0\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "elastic":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx142\\fscy72"
+                            f"\\t(0,65,\\fscx86\\fscy126)"
+                            f"\\t(65,130,\\fscx116\\fscy94)"
+                            f"\\t(130,195,\\fscx98\\fscy108)"
+                            f"\\t(195,250,\\fscx105\\fscy105)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "fade_pop":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\alpha&HCC&\\fscx90\\fscy90"
+                            f"\\t(0,{t_settle},\\alpha&H00&\\fscx110\\fscy110)}}"
+                            f"{t}{{\\c{base_tag}\\alpha&H00&\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "tracking":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fsp10\\fscx112\\fscy112"
+                            f"\\t(0,{t_settle},\\fsp0\\fscx105\\fscy105)}}"
+                            f"{t}{{\\c{base_tag}\\fsp0\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "heartbeat":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx100\\fscy100"
+                            f"\\t(0,70,\\fscx124\\fscy124)"
+                            f"\\t(70,130,\\fscx102\\fscy102)"
+                            f"\\t(130,195,\\fscx120\\fscy120)"
+                            f"\\t(195,260,\\fscx106\\fscy106)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "tilt_slam":
+                        slam = -16 if ((word_counter + i) % 2 == 0) else 16
+                        parts.append(
+                            f"{{\\c{hi_tag}\\fscx152\\fscy152\\frz{slam}"
+                            f"\\t(0,{t_up},\\fscx102\\fscy102\\frz0)"
+                            f"\\t({t_up},{t_settle},\\fscx108\\fscy108\\frz0)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100\\frz0}}"
+                        )
+                    elif anim == "rainbow_wave":
+                        pal = ["#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc"]
+                        rc = hex_to_ass_bgr(pal[(word_counter + i) % len(pal)])
+                        rc2 = hex_to_ass_bgr(pal[(word_counter + i + 2) % len(pal)])
+                        parts.append(
+                            f"{{\\c{rc}\\fscx100\\fscy100"
+                            f"\\t(0,{t_up},\\c{rc2}\\fscx128\\fscy128)"
+                            f"\\t({t_up},{t_settle},\\c{rc}\\fscx108\\fscy108)}}"
+                            f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "outline_pop":
+                        big_b = max(outline + 5, 9)
+                        parts.append(
+                            f"{{\\c{hi_tag}\\bord2\\fscx104\\fscy104"
+                            f"\\t(0,{t_up},\\bord{big_b}\\fscx118\\fscy118)"
+                            f"\\t({t_up},{t_settle},\\bord{outline}\\fscx108\\fscy108)}}"
+                            f"{t}{{\\c{base_tag}\\bord{outline}\\fscx100\\fscy100}}"
+                        )
+                    elif anim == "spotlight":
+                        parts.append(
+                            f"{{\\c{hi_tag}\\alpha&H00&\\fscx104\\fscy104"
+                            f"\\t(0,{t_up},\\fscx120\\fscy120)"
+                            f"\\t({t_up},{t_settle},\\fscx110\\fscy110)}}"
+                            f"{t}{{\\c{base_tag}\\alpha&H85&\\fscx100\\fscy100}}"
+                        )
                     else:  # default: pop (viral bounce)
                         parts.append(
                             f"{{\\c{hi_tag}\\fscx100\\fscy100"
@@ -710,7 +802,9 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
                             f"{t}{{\\c{base_tag}\\fscx100\\fscy100}}"
                         )
                 else:
-                    if rainbow and not highlight_on:
+                    if anim == "spotlight":
+                        parts.append(f"{{\\alpha&H85&}}{t}{{\\alpha&H00&}}")
+                    elif rainbow and not highlight_on:
                         parts.append(f"{{\\c{hi_tag}}}{t}{{\\c{base_tag}}}")
                     else:
                         parts.append(t)

@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff3b5c'/%3E%3Cpath d='M25 19l22 13-22 13z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Luckiest+Guy&family=Poppins:wght@600;800&family=Roboto:wght@900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Anton&family=Archivo+Black&family=Bangers&family=Bebas+Neue&family=Black+Ops+One&family=Bungee&family=Kalam:wght@700&family=Kanit:wght@900&family=Lilita+One&family=Luckiest+Guy&family=Permanent+Marker&family=Poppins:wght@600;800&family=Righteous&family=Roboto:wght@900&family=Rubik+Mono+One&family=Russo+One&family=Shrikhand&family=Staatliches&family=Titan+One&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0b0b12;
@@ -146,7 +146,7 @@
   }
   .dl-label { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-right: 2px; }
 
-  .font-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .font-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; max-height: 195px; overflow-y: auto; padding-right: 2px; }
   @media (max-width: 520px) { .font-grid { grid-template-columns: repeat(2, 1fr); } }
   .font-btn {
     display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -212,6 +212,32 @@
   @keyframes animStretch { 0% { transform: scale(1.36, 0.76); } 50% { transform: scale(0.92, 1.22); } 100% { transform: scale(1.06, 1.06); } }
   @keyframes animDropIn { 0% { transform: scale(1.24, 0.18); opacity: 0.4; } 55% { transform: scale(0.96, 1.22); opacity: 1; } 100% { transform: scale(1.04, 1.04); } }
   @keyframes animFlash { 0% { color: #fff; transform: scale(1.26); } 35% { color: #22d3ee; transform: scale(1.18); } 70% { color: var(--glow, #ffd60a); transform: scale(1.1); } 100% { color: var(--glow, #ffd60a); transform: scale(1.06); } }
+  @keyframes animGlitch {
+    0% { color: #ff006e; transform: scale(1.24) skewX(-14deg) rotate(-5deg); }
+    30% { color: #00f5d4; transform: scale(1.05) skewX(12deg) rotate(4deg); }
+    65% { color: var(--glow, #ffd60a); transform: scale(1.16) skewX(-6deg) rotate(-2deg); }
+    100% { color: var(--glow, #ffd60a); transform: scale(1.06) skewX(0) rotate(0); }
+  }
+  @keyframes animBlurIn { 0% { filter: blur(6px); transform: scale(1.22); opacity: 0.6; } 100% { filter: blur(0); transform: scale(1.06); opacity: 1; } }
+  @keyframes animFlipX { 0% { transform: perspective(300px) rotateY(88deg) scale(1.18); } 100% { transform: perspective(300px) rotateY(0deg) scale(1.06); } }
+  @keyframes animFlipY { 0% { transform: perspective(300px) rotateX(88deg) scale(1.18); } 100% { transform: perspective(300px) rotateX(0deg) scale(1.06); } }
+  @keyframes animElastic {
+    0% { transform: scale(1.42, 0.72); } 30% { transform: scale(0.86, 1.26); }
+    60% { transform: scale(1.16, 0.94); } 82% { transform: scale(0.98, 1.08); } 100% { transform: scale(1.05, 1.05); }
+  }
+  @keyframes animFadePop { 0% { opacity: 0.15; transform: scale(0.88); } 100% { opacity: 1; transform: scale(1.1); } }
+  @keyframes animTracking { 0% { letter-spacing: 5px; transform: scale(1.12); } 100% { letter-spacing: 0px; transform: scale(1.05); } }
+  @keyframes animHeartbeat {
+    0% { transform: scale(1); } 25% { transform: scale(1.24); }
+    50% { transform: scale(1.02); } 75% { transform: scale(1.2); } 100% { transform: scale(1.06); }
+  }
+  @keyframes animTiltSlamL { 0% { transform: scale(1.52) rotate(-16deg); } 65% { transform: scale(1.02) rotate(0deg); } 100% { transform: scale(1.08) rotate(0deg); } }
+  @keyframes animTiltSlamR { 0% { transform: scale(1.52) rotate(16deg); } 65% { transform: scale(1.02) rotate(0deg); } 100% { transform: scale(1.08) rotate(0deg); } }
+  @keyframes animOutlinePop {
+    0% { transform: scale(1.04); text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
+    50% { transform: scale(1.2); text-shadow: -4px -4px 0 #000, 4px -4px 0 #000, -4px 4px 0 #000, 4px 4px 0 #000; }
+    100% { transform: scale(1.08); text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000; }
+  }
   .cap span.pop-on { animation: animPop 0.22s ease-out forwards; }
   .cap span.punch-on { animation: animWordPunch 0.26s ease-out forwards; }
   .cap span.wave-l { animation: animWaveL 0.24s ease-out forwards; }
@@ -222,6 +248,18 @@
   .cap span.drop-on { animation: animDropIn 0.26s ease-out forwards; }
   .cap span.flash-on { animation: animFlash 0.28s ease-out forwards; }
   .cap span.underline-on { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 3px; animation: animPop 0.2s ease-out forwards; }
+  .cap span.glitch-on { animation: animGlitch 0.24s ease-out forwards; }
+  .cap span.blur-on { animation: animBlurIn 0.28s ease-out forwards; }
+  .cap span.flipx-on { animation: animFlipX 0.3s ease-out forwards; }
+  .cap span.flipy-on { animation: animFlipY 0.3s ease-out forwards; }
+  .cap span.elastic-on { animation: animElastic 0.34s ease-out forwards; }
+  .cap span.fadepop-on { animation: animFadePop 0.28s ease-out forwards; }
+  .cap span.track-on { animation: animTracking 0.3s ease-out forwards; }
+  .cap span.beat-on { animation: animHeartbeat 0.36s ease-out forwards; }
+  .cap span.slam-l { animation: animTiltSlamL 0.26s ease-out forwards; }
+  .cap span.slam-r { animation: animTiltSlamR 0.26s ease-out forwards; }
+  .cap span.outline-on { animation: animOutlinePop 0.28s ease-out forwards; }
+  .cap span.dim-w { opacity: 0.42; }
   .cap.slide-in { animation: animSlideUp 0.28s ease-out forwards; }
   .cap.middle.slide-in { animation: animSlideUpMid 0.28s ease-out forwards; }
   .cap span.glow-on { transform: scale(1.09); text-shadow: 0 0 10px var(--glow, #ffd60a), 0 0 22px var(--glow, #ffd60a), 0 0 4px #000 !important; }
@@ -300,13 +338,14 @@
     .dl-label { grid-column: 1 / -1; margin: 0 0 2px; }
     .btn-dl { padding: 9px 4px; font-size: 11px; text-align: center; min-height: 38px; white-space: nowrap; }
     .font-grid {
-      display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; max-width: 100%;
+      display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; max-width: 100%; max-height: none; overflow-y: hidden;
       scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: none;
     }
     .font-grid::-webkit-scrollbar { display: none; }
     .font-btn { min-width: 78px; flex-shrink: 0; scroll-snap-align: start; padding: 8px 6px; }
     .scroll-strip {
-      display: flex; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; max-width: 100%;
+      display: flex; flex-wrap: nowrap; overflow-x: auto !important; overflow-y: hidden !important; max-height: none !important;
+      padding-bottom: 4px; max-width: 100%;
       -webkit-overflow-scrolling: touch; scrollbar-width: none;
     }
     .scroll-strip::-webkit-scrollbar { display: none; }
@@ -411,53 +450,55 @@
         <p class="muted">Khud Start (`0:30`), End (`1:00`) ya Seconds badal sakte ho. Default Auto-Spread use hoga.</p>
       </details>
 
-      <label>Font Chuno</label>
+      <label>Font Chuno (22 Fonts)</label>
       <div class="font-grid" id="fontGrid">
-        <button class="font-btn active" type="button" data-font="Poppins ExtraBold" data-css="'Poppins', sans-serif">
-          <span class="font-aa" style="font-family:'Poppins',sans-serif;font-weight:800">Aa</span>
-          <span class="font-name">Poppins</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Anton" data-css="'Anton', sans-serif">
-          <span class="font-aa" style="font-family:'Anton',sans-serif">Aa</span>
-          <span class="font-name">Anton</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Bebas Neue" data-css="'Bebas Neue', sans-serif">
-          <span class="font-aa" style="font-family:'Bebas Neue',sans-serif">Aa</span>
-          <span class="font-name">Bebas</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Bangers" data-css="'Bangers', cursive">
-          <span class="font-aa" style="font-family:'Bangers',cursive">Aa</span>
-          <span class="font-name">Bangers</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Luckiest Guy" data-css="'Luckiest Guy', cursive">
-          <span class="font-aa" style="font-family:'Luckiest Guy',cursive;font-size:17px">Aa</span>
-          <span class="font-name">Luckiest</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Roboto" data-css="'Roboto', sans-serif">
-          <span class="font-aa" style="font-family:'Roboto',sans-serif;font-weight:900">Aa</span>
-          <span class="font-name">Roboto</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Arial Black" data-css="'Arial Black', sans-serif">
-          <span class="font-aa" style="font-family:'Arial Black',sans-serif;font-size:17px">Aa</span>
-          <span class="font-name">Arial</span>
-        </button>
-        <button class="font-btn" type="button" data-font="Georgia" data-css="Georgia, serif">
-          <span class="font-aa" style="font-family:Georgia,serif;font-weight:700">Aa</span>
-          <span class="font-name">Georgia</span>
-        </button>
+        <button class="font-btn active" type="button" data-font="Poppins ExtraBold" data-css="'Poppins', sans-serif"><span class="font-aa" style="font-family:'Poppins',sans-serif;font-weight:800">Aa</span><span class="font-name">Poppins</span></button>
+        <button class="font-btn" type="button" data-font="Anton" data-css="'Anton', sans-serif"><span class="font-aa" style="font-family:'Anton',sans-serif">Aa</span><span class="font-name">Anton</span></button>
+        <button class="font-btn" type="button" data-font="Archivo Black" data-css="'Archivo Black', sans-serif"><span class="font-aa" style="font-family:'Archivo Black',sans-serif;font-size:18px">Aa</span><span class="font-name">Archivo</span></button>
+        <button class="font-btn" type="button" data-font="Bebas Neue" data-css="'Bebas Neue', sans-serif"><span class="font-aa" style="font-family:'Bebas Neue',sans-serif;font-size:23px">Aa</span><span class="font-name">Bebas</span></button>
+        <button class="font-btn" type="button" data-font="Bangers" data-css="'Bangers', cursive"><span class="font-aa" style="font-family:'Bangers',cursive;font-size:22px">Aa</span><span class="font-name">Bangers</span></button>
+        <button class="font-btn" type="button" data-font="Luckiest Guy" data-css="'Luckiest Guy', cursive"><span class="font-aa" style="font-family:'Luckiest Guy',cursive;font-size:17px">Aa</span><span class="font-name">Luckiest</span></button>
+        <button class="font-btn" type="button" data-font="Black Ops One" data-css="'Black Ops One', cursive"><span class="font-aa" style="font-family:'Black Ops One',cursive;font-size:19px">Aa</span><span class="font-name">Black Ops</span></button>
+        <button class="font-btn" type="button" data-font="Russo One" data-css="'Russo One', sans-serif"><span class="font-aa" style="font-family:'Russo One',sans-serif;font-size:19px">Aa</span><span class="font-name">Russo</span></button>
+        <button class="font-btn" type="button" data-font="Kanit Black" data-css="'Kanit', sans-serif"><span class="font-aa" style="font-family:'Kanit',sans-serif;font-weight:900">Aa</span><span class="font-name">Kanit</span></button>
+        <button class="font-btn" type="button" data-font="Righteous" data-css="'Righteous', cursive"><span class="font-aa" style="font-family:'Righteous',cursive">Aa</span><span class="font-name">Righteous</span></button>
+        <button class="font-btn" type="button" data-font="Titan One" data-css="'Titan One', cursive"><span class="font-aa" style="font-family:'Titan One',cursive;font-size:18px">Aa</span><span class="font-name">Titan</span></button>
+        <button class="font-btn" type="button" data-font="Lilita One" data-css="'Lilita One', cursive"><span class="font-aa" style="font-family:'Lilita One',cursive">Aa</span><span class="font-name">Lilita</span></button>
+        <button class="font-btn" type="button" data-font="Bungee" data-css="'Bungee', cursive"><span class="font-aa" style="font-family:'Bungee',cursive;font-size:17px">Aa</span><span class="font-name">Bungee</span></button>
+        <button class="font-btn" type="button" data-font="Permanent Marker" data-css="'Permanent Marker', cursive"><span class="font-aa" style="font-family:'Permanent Marker',cursive;font-size:18px">Aa</span><span class="font-name">Marker</span></button>
+        <button class="font-btn" type="button" data-font="Alfa Slab One" data-css="'Alfa Slab One', serif"><span class="font-aa" style="font-family:'Alfa Slab One',serif;font-size:18px">Aa</span><span class="font-name">Alfa Slab</span></button>
+        <button class="font-btn" type="button" data-font="Staatliches" data-css="'Staatliches', sans-serif"><span class="font-aa" style="font-family:'Staatliches',sans-serif;font-size:22px">Aa</span><span class="font-name">Staatlich</span></button>
+        <button class="font-btn" type="button" data-font="Rubik Mono One" data-css="'Rubik Mono One', sans-serif"><span class="font-aa" style="font-family:'Rubik Mono One',sans-serif;font-size:14px">Aa</span><span class="font-name">Rubik</span></button>
+        <button class="font-btn" type="button" data-font="Shrikhand" data-css="'Shrikhand', cursive"><span class="font-aa" style="font-family:'Shrikhand',cursive;font-size:19px">Aa</span><span class="font-name">Shrikhand</span></button>
+        <button class="font-btn" type="button" data-font="Kalam" data-css="'Kalam', cursive"><span class="font-aa" style="font-family:'Kalam',cursive;font-weight:700">Aa</span><span class="font-name">Kalam</span></button>
+        <button class="font-btn" type="button" data-font="Roboto" data-css="'Roboto', sans-serif"><span class="font-aa" style="font-family:'Roboto',sans-serif;font-weight:900">Aa</span><span class="font-name">Roboto</span></button>
+        <button class="font-btn" type="button" data-font="Arial Black" data-css="'Arial Black', sans-serif"><span class="font-aa" style="font-family:'Arial Black',sans-serif;font-size:17px">Aa</span><span class="font-name">Arial</span></button>
+        <button class="font-btn" type="button" data-font="Georgia" data-css="Georgia, serif"><span class="font-aa" style="font-family:Georgia,serif;font-weight:700">Aa</span><span class="font-name">Georgia</span></button>
       </div>
 
-      <label>Animation Style (12 Viral Presets)</label>
-      <div class="chips scroll-strip" id="animGrid">
+      <label>Animation Style (24 Viral Presets)</label>
+      <div class="chips scroll-strip" id="animGrid" style="max-height:145px;overflow-y:auto">
         <button class="chip active" type="button" data-anim="pop">Bounce Pop</button>
+        <button class="chip" type="button" data-anim="spotlight">🔦 Spotlight</button>
         <button class="chip" type="button" data-anim="word_pop">1-Word Punch</button>
         <button class="chip" type="button" data-anim="glow_pulse">Neon Glow</button>
         <button class="chip" type="button" data-anim="zoom_blur">⚡ Zoom Burst</button>
+        <button class="chip" type="button" data-anim="glitch">👾 Glitch</button>
         <button class="chip" type="button" data-anim="shake">🔥 Hype Shake</button>
+        <button class="chip" type="button" data-anim="tilt_slam">💥 Tilt Slam</button>
+        <button class="chip" type="button" data-anim="elastic">Jelly Bounce</button>
+        <button class="chip" type="button" data-anim="heartbeat">💓 Heartbeat</button>
+        <button class="chip" type="button" data-anim="rainbow_wave">🌈 Rainbow Flow</button>
+        <button class="chip" type="button" data-anim="flip_x">3D Flip X</button>
+        <button class="chip" type="button" data-anim="flip_y">3D Flip Y</button>
+        <button class="chip" type="button" data-anim="blur_in">Focus Pull</button>
+        <button class="chip" type="button" data-anim="tracking">Cinema Space</button>
+        <button class="chip" type="button" data-anim="outline_pop">Stroke Punch</button>
         <button class="chip" type="button" data-anim="stretch">Stretch</button>
         <button class="chip" type="button" data-anim="underline">Underline</button>
         <button class="chip" type="button" data-anim="color_flash">RGB Flash</button>
         <button class="chip" type="button" data-anim="drop_in">Gravity Drop</button>
+        <button class="chip" type="button" data-anim="fade_pop">Soft Fade</button>
         <button class="chip" type="button" data-anim="fade_slide">Slide Up</button>
         <button class="chip" type="button" data-anim="typewriter">Typewriter</button>
         <button class="chip" type="button" data-anim="wave">Wave Tilt</button>
@@ -643,9 +684,12 @@
     rainbow:      { base: "#ffffff", accent: "#ffd60a", palette: ["#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc"] },
   };
   const ANIM_LABELS = {
-    pop: "Bounce Pop", word_pop: "1-Word Punch", glow_pulse: "Neon Glow",
-    zoom_blur: "Zoom Burst", shake: "Hype Shake", stretch: "Stretch",
-    underline: "Underline", color_flash: "RGB Flash", drop_in: "Gravity Drop",
+    pop: "Bounce Pop", spotlight: "Spotlight", word_pop: "1-Word Punch", glow_pulse: "Neon Glow",
+    zoom_blur: "Zoom Burst", glitch: "Glitch", shake: "Hype Shake", tilt_slam: "Tilt Slam",
+    elastic: "Jelly Bounce", heartbeat: "Heartbeat", rainbow_wave: "Rainbow Flow",
+    flip_x: "3D Flip X", flip_y: "3D Flip Y", blur_in: "Focus Pull", tracking: "Cinema Space",
+    outline_pop: "Stroke Punch", stretch: "Stretch", underline: "Underline",
+    color_flash: "RGB Flash", drop_in: "Gravity Drop", fade_pop: "Soft Fade",
     fade_slide: "Slide Up", typewriter: "Typewriter", wave: "Wave Tilt",
   };
 
@@ -719,7 +763,7 @@
     const activeIdx = previewWordIdx % words.length;
     p.className = `cap ${style.pos} outline-${style.outline}` + (style.anim === "fade_slide" && activeIdx === 0 ? " slide-in" : "");
     p.style.fontFamily = sc === "hindi" ? "Nirmala UI, Noto Sans Devanagari, sans-serif" : (style.fontCss || style.font);
-    p.style.fontWeight = (style.font === "Poppins ExtraBold" || style.font === "Roboto") ? "800" : "400";
+    p.style.fontWeight = (style.font === "Poppins ExtraBold" || style.font === "Roboto" || style.font === "Kanit Black" || style.font === "Kalam") ? "800" : "400";
     p.style.fontSize = (style.size * (style.anim === "word_pop" ? 0.9 : 0.66)) + "px";
     p.innerHTML = "";
     const list = style.anim === "word_pop" ? [words[activeIdx]] : words;
@@ -740,8 +784,26 @@
         else if (style.anim === "underline") sp.className = "underline-on";
         else if (style.anim === "color_flash") { sp.style.setProperty("--glow", hiCol); sp.className = "flash-on"; }
         else if (style.anim === "drop_in") sp.className = "drop-on";
+        else if (style.anim === "glitch") { sp.style.setProperty("--glow", hiCol); sp.className = "glitch-on"; }
+        else if (style.anim === "blur_in") sp.className = "blur-on";
+        else if (style.anim === "flip_x") sp.className = "flipx-on";
+        else if (style.anim === "flip_y") sp.className = "flipy-on";
+        else if (style.anim === "elastic") sp.className = "elastic-on";
+        else if (style.anim === "fade_pop") sp.className = "fadepop-on";
+        else if (style.anim === "tracking") sp.className = "track-on";
+        else if (style.anim === "heartbeat") sp.className = "beat-on";
+        else if (style.anim === "tilt_slam") sp.className = (activeIdx % 2 === 0 ? "slam-l" : "slam-r");
+        else if (style.anim === "rainbow_wave") {
+          const pal = ["#ffd60a", "#22d3ee", "#34d399", "#ff4d8d", "#c084fc"];
+          sp.style.color = pal[activeIdx % pal.length];
+          sp.className = "pop-on";
+        }
+        else if (style.anim === "outline_pop") sp.className = "outline-on";
         else sp.className = "pop-on";
-      } else { sp.style.color = c.palette && !style.highlight ? hiCol : c.base; }
+      } else {
+        sp.style.color = c.palette && !style.highlight ? hiCol : c.base;
+        if (style.anim === "spotlight") sp.className = "dim-w";
+      }
       p.appendChild(sp);
     });
     $("previewLabel").textContent = `${style.font.replace(" ExtraBold", "")} · ${ANIM_LABELS[style.anim]} · No BG Box`;

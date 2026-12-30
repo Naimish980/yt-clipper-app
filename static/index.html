@@ -1166,36 +1166,53 @@
     try { await fetch(`/api/jobs/${currentJobId}/cancel`, { method: "POST" }); } catch {}
   };
 
+  async function pollOnce(id) {
+    try {
+      const r = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
+      if (r.status === 404) {
+        clearInterval(pollTimer); setBusy(false);
+        setStatus("Server restart ho gaya tha (Render Free 512MB limit). 1–2 clips (15s–30s) ek baar mein try karo!", "err");
+        return;
+      }
+      if (!r.ok) throw new Error("http_" + r.status);
+      const j = await r.json(); pollErrors = 0;
+      const pct = Math.max(0, Math.min(100, j.progress || 0));
+      $("barFill").style.width = pct + "%"; $("pctText").textContent = pct + "%";
+
+      if (j.download_file) {
+        $("dlName").textContent = j.download_file.name;
+        $("dlSize").textContent = `${j.download_file.size_mb} MB ready!`;
+        $("dlLink").href = `${j.download_file.url}?name=${encodeURIComponent(j.download_file.name)}`;
+        $("dlLink").download = j.download_file.name;
+        $("dlResult").classList.add("show");
+      } else {
+        syncClips(j.slots, j.clips);
+      }
+
+      if (j.status === "done") { clearInterval(pollTimer); setBusy(false); setStatus(j.message); currentJobId = null; }
+      else if (j.status === "error") { clearInterval(pollTimer); setBusy(false); setStatus(j.message || "Error", "err"); currentJobId = null; }
+      else if (j.status === "cancelled") { clearInterval(pollTimer); setBusy(false); setStatus(j.message || "Cancelled", "warn"); currentJobId = null; }
+      else { setStatus(j.message || "Processing..."); }
+    } catch {
+      pollErrors += 1;
+      if (pollErrors >= 3 && pollErrors < 20) {
+        setStatus(`Server busy hai, reconnect kar rahe hain... (${pollErrors}/20)`, "warn");
+      } else if (pollErrors >= 20) {
+        clearInterval(pollTimer); setBusy(false);
+        setStatus("Server se connection nahi ban paya. Page refresh karke dubara try karo.", "err");
+      }
+    }
+  }
+
   function poll(id) {
     clearInterval(pollTimer);
-    pollTimer = setInterval(async () => {
-      try {
-        const r = await fetch(`/api/jobs/${id}`);
-        if (!r.ok) throw new Error();
-        const j = await r.json(); pollErrors = 0;
-        const pct = Math.max(0, Math.min(100, j.progress || 0));
-        $("barFill").style.width = pct + "%"; $("pctText").textContent = pct + "%";
-
-        if (j.download_file) {
-          $("dlName").textContent = j.download_file.name;
-          $("dlSize").textContent = `${j.download_file.size_mb} MB ready!`;
-          $("dlLink").href = `${j.download_file.url}?name=${encodeURIComponent(j.download_file.name)}`;
-          $("dlLink").download = j.download_file.name;
-          $("dlResult").classList.add("show");
-        } else {
-          syncClips(j.slots, j.clips);
-        }
-
-        if (j.status === "done") { clearInterval(pollTimer); setBusy(false); setStatus(j.message); }
-        else if (j.status === "error") { clearInterval(pollTimer); setBusy(false); setStatus(j.message || "Error", "err"); }
-        else if (j.status === "cancelled") { clearInterval(pollTimer); setBusy(false); setStatus(j.message || "Cancelled", "warn"); }
-        else { setStatus(j.message || "Processing..."); }
-      } catch {
-        pollErrors += 1;
-        if (pollErrors >= 6) { clearInterval(pollTimer); setBusy(false); setStatus("Connection toot gaya. Page refresh karo.", "err"); }
-      }
-    }, 1200);
+    pollErrors = 0;
+    pollTimer = setInterval(() => pollOnce(id), 1500);
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && currentJobId) pollOnce(currentJobId);
+  });
 
   $("dlAllBtn").onclick = () => {
     lastClips.forEach((c, i) => setTimeout(() => {

@@ -1182,10 +1182,10 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
     crf = q["crf"]
     enc_threads = []
     if IS_RENDER:
-        # 4x-6x faster on Render 0.1 vCPU & much lower RAM!
+        # Lowest RAM + fastest encoding on Render Free Tier (0.1 vCPU / 512MB RAM)
         preset = "ultrafast"
-        crf = str(max(int(crf), 22))
-        enc_threads = ["-threads", "2", "-x264-params", "rc-lookahead=5:ref=1"]
+        crf = str(max(int(crf), 23))
+        enc_threads = ["-threads", "1", "-x264-params", "rc-lookahead=0:ref=1:bframes=0"]
 
     cmd += [
         "-c:v", "libx264",
@@ -1400,6 +1400,8 @@ def run_job(job_id, cfg):
                 out_path = os.path.join(job_dir, name)
                 out_meta = probe_media(out_path)
                 size_mb = round(os.path.getsize(out_path) / (1024 * 1024), 1)
+                if IS_RENDER:
+                    gc.collect()
                 clip_obj = {
                     "index": i,
                     "name": name,

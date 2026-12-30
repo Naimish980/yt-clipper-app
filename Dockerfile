@@ -8,19 +8,26 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Official Deno binary (default JS runtime required by yt-dlp for YouTube extraction)
 COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
-# ffmpeg (with libass) + DejaVu/Noto fonts so captions render cleanly on Linux
+# ffmpeg (with libass) + standard Linux fonts (Liberation, Roboto, DejaVu, Noto/Devanagari)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     fontconfig \
     fonts-dejavu-core \
+    fonts-liberation2 \
+    fonts-roboto \
     fonts-noto-core \
-    && rm -rf /var/lib/apt/lists/* \
-    && fc-cache -fv
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy bundled viral Shorts fonts & register them in fontconfig
+COPY fonts ./fonts
+RUN mkdir -p /usr/share/fonts/truetype/ytclipper \
+    && cp fonts/*.ttf /usr/share/fonts/truetype/ytclipper/ \
+    && fc-cache -fv
 
 COPY app.py hinglish.py ./
 COPY static ./static

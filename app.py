@@ -29,6 +29,7 @@ from hinglish import to_hinglish
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(BASE, "outputs")
+FONTS_DIR = os.path.join(BASE, "fonts")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="")
@@ -751,6 +752,11 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         "-t", f"{length:.3f}",
     ]
 
+    sub_filter = f"subtitles=filename={ass_name}"
+    if os.path.isdir(FONTS_DIR):
+        rel_fonts = os.path.relpath(FONTS_DIR, job_dir).replace("\\", "/")
+        sub_filter += f":fontsdir={rel_fonts}"
+
     if framing == "blur":
         fc = (
             "[0:v:0]split=2[bg][fg];"
@@ -760,7 +766,7 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             "[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
         if has_subs:
-            fc += f",subtitles=filename={ass_name}[vout]"
+            fc += f",{sub_filter}[vout]"
         else:
             fc += "[vout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]"]
@@ -771,7 +777,7 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             "scale=1080:1920:flags=lanczos,setsar=1"
         )
         if has_subs:
-            vf += f",subtitles=filename={ass_name}"
+            vf += f",{sub_filter}"
         cmd += ["-map", "0:v:0", "-vf", vf]
 
     if has_audio:

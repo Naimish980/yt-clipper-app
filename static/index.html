@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YT Clipper — Animated Hinglish Shorts</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff3b5c'/%3E%3Cpath d='M25 19l22 13-22 13z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Luckiest+Guy&family=Poppins:wght@800&family=Roboto:wght@900&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0b0b11;
@@ -148,6 +151,18 @@
     background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 600;
   }
   .combo-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #261b25; }
+  .font-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .font-btn {
+    display: flex; align-items: center; gap: 9px; text-align: left;
+    padding: 7px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); cursor: pointer;
+  }
+  .font-btn:hover { border-color: var(--accent-2); }
+  .font-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #261b25; }
+  .font-aa { font-size: 20px; line-height: 1; color: var(--warn); width: 28px; text-align: center; flex-shrink: 0; }
+  .font-meta { min-width: 0; }
+  .font-name { font-size: 12px; font-weight: 700; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .font-tag { font-size: 10px; color: var(--muted); display: block; }
   .combo-dots { display: inline-flex; align-items: center; }
   .dot { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.4); }
   .dot + .dot { margin-left: -4px; }
@@ -561,13 +576,49 @@
         </div>
       </div>
 
+      <label>Caption Font (Shorts Style)</label>
+      <div class="font-grid" id="fontGrid">
+        <button class="font-btn active" type="button" data-font="Poppins ExtraBold" data-css="'Poppins', sans-serif">
+          <span class="font-aa" style="font-family:'Poppins',sans-serif;font-weight:800">Aa</span>
+          <span class="font-meta"><span class="font-name">Poppins Bold</span><span class="font-tag">Hinglish Creator</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Anton" data-css="'Anton', sans-serif">
+          <span class="font-aa" style="font-family:'Anton',sans-serif">Aa</span>
+          <span class="font-meta"><span class="font-name">Anton</span><span class="font-tag">Viral Hormozi</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Bebas Neue" data-css="'Bebas Neue', sans-serif">
+          <span class="font-aa" style="font-family:'Bebas Neue',sans-serif;font-size:23px">Aa</span>
+          <span class="font-meta"><span class="font-name">Bebas Neue</span><span class="font-tag">Tall Modern</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Bangers" data-css="'Bangers', cursive">
+          <span class="font-aa" style="font-family:'Bangers',cursive;font-size:22px">Aa</span>
+          <span class="font-meta"><span class="font-name">Bangers</span><span class="font-tag">Gaming / Comic</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Luckiest Guy" data-css="'Luckiest Guy', cursive">
+          <span class="font-aa" style="font-family:'Luckiest Guy',cursive;font-size:19px">Aa</span>
+          <span class="font-meta"><span class="font-name">Luckiest Guy</span><span class="font-tag">Fun Rounded</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Roboto" data-css="'Roboto', sans-serif">
+          <span class="font-aa" style="font-family:'Roboto',sans-serif;font-weight:900">Aa</span>
+          <span class="font-meta"><span class="font-name">Roboto Black</span><span class="font-tag">Crisp Clean</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Arial Black" data-css="'Arial Black', sans-serif">
+          <span class="font-aa" style="font-family:'Arial Black',sans-serif;font-size:17px">Aa</span>
+          <span class="font-meta"><span class="font-name">Arial Black</span><span class="font-tag">Classic Heavy</span></span>
+        </button>
+        <button class="font-btn" type="button" data-font="Georgia" data-css="Georgia, serif">
+          <span class="font-aa" style="font-family:Georgia,serif;font-weight:700">Aa</span>
+          <span class="font-meta"><span class="font-name">Georgia</span><span class="font-tag">Stylish Serif</span></span>
+        </button>
+      </div>
       <div class="row">
         <div>
-          <label>Font</label>
-          <input type="text" id="font" value="Arial Black" list="fontList">
+          <label>Custom Font (Optional)</label>
+          <input type="text" id="font" value="Poppins ExtraBold" list="fontList" placeholder="Type font name...">
           <datalist id="fontList">
-            <option value="Arial Black"><option value="Impact"><option value="Arial">
-            <option value="Trebuchet MS"><option value="Verdana"><option value="Nirmala UI">
+            <option value="Poppins ExtraBold"><option value="Anton"><option value="Bebas Neue">
+            <option value="Bangers"><option value="Luckiest Guy"><option value="Roboto">
+            <option value="Arial Black"><option value="Impact"><option value="Nirmala UI">
           </datalist>
         </div>
         <div>
@@ -660,7 +711,8 @@
   };
 
   const style = {
-    font: "Arial Black",
+    font: "Poppins ExtraBold",
+    fontCss: "'Poppins', sans-serif",
     size: 28,
     combo: "white_yellow",
     color: "#ffffff",
@@ -733,7 +785,8 @@
     const activeIdx = previewWordIdx % sampleWords.length;
 
     p.className = `cap ${style.pos} outline-${style.outline}` + (style.anim === "fade_slide" && activeIdx === 0 ? " slide-in" : "");
-    p.style.fontFamily = sc === "hindi" ? "Nirmala UI, Noto Sans Devanagari, sans-serif" : style.font;
+    p.style.fontFamily = sc === "hindi" ? "Nirmala UI, Noto Sans Devanagari, sans-serif" : (style.fontCss || style.font);
+    p.style.fontWeight = (style.font === "Poppins ExtraBold" || style.font === "Roboto") ? "800" : "400";
     p.style.fontSize = (style.size * (style.anim === "word_pop" ? 0.96 : 0.72)) + "px";
     p.innerHTML = "";
 
@@ -1028,7 +1081,28 @@
   }
   $("clipLen").oninput = e => setLen(Number(e.target.value));
   $("maxWords").oninput = e => { style.max_words = Number(e.target.value); $("maxWordsVal").textContent = e.target.value; refreshPreview(); };
-  $("font").oninput = () => { style.font = $("font").value; refreshPreview(); };
+  // ---- visual font picker ----
+  $("fontGrid").querySelectorAll(".font-btn").forEach(btn => {
+    btn.onclick = () => {
+      $("fontGrid").querySelectorAll(".font-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      style.font = btn.dataset.font;
+      style.fontCss = btn.dataset.css;
+      $("font").value = style.font;
+      refreshPreview();
+    };
+  });
+
+  $("font").oninput = () => {
+    style.font = $("font").value.trim() || "Poppins ExtraBold";
+    style.fontCss = `"${style.font}", sans-serif`;
+    $("fontGrid").querySelectorAll(".font-btn").forEach(b => {
+      const match = b.dataset.font.toLowerCase() === style.font.toLowerCase();
+      b.classList.toggle("active", match);
+      if (match) style.fontCss = b.dataset.css;
+    });
+    refreshPreview();
+  };
   $("size").oninput = e => { style.size = Number(e.target.value); $("sizeVal").textContent = e.target.value + " px"; refreshPreview(); };
   $("outline").onchange = () => { style.outline = $("outline").value; style.shadow = style.outline !== "off"; refreshPreview(); };
   $("animSpeed").onchange = () => { style.anim_speed = $("animSpeed").value; };

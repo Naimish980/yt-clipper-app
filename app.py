@@ -6,6 +6,7 @@ YT Clipper - High-quality 9:16 Shorts generator with:
   - Aspect-safe 1080x1920 H.264 CRF 18 + synced 48kHz stereo AAC audio
   - Render.com cloud deployment ready (Dockerfile + render.yaml + /healthz)
 """
+import gc
 import glob
 import json
 import os
@@ -31,6 +32,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(BASE, "outputs")
 FONTS_DIR = os.path.join(BASE, "fonts")
 os.makedirs(OUT_DIR, exist_ok=True)
+IS_RENDER = bool(os.environ.get("RENDER"))
 
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB direct upload cap
@@ -235,18 +237,20 @@ def prune_old_jobs():
 
 
 def default_model_name():
+    if IS_RENDER:
+        env = (os.environ.get("WHISPER_MODEL") or "tiny").strip().lower()
+        return env if env in ("tiny", "base") else "tiny"
     env = (os.environ.get("WHISPER_MODEL") or "").strip().lower()
     if env in ALLOWED_MODELS:
         return env
-    # Render free tier has 512MB RAM -> default to tiny so it doesn't OOM
-    if os.environ.get("RENDER"):
-        return "tiny"
     return "small"
 
 
 def get_model(requested=None, job_id=None):
     global _model, _model_name
     size = (requested or default_model_name()).strip().lower()
+    if IS_RENDER and size not in ("tiny", "base"):
+        size = "tiny"  # Prevent 512MB OOM crash on Render Free Tier
     if size not in ALLOWED_MODELS:
         size = default_model_name()
     with _model_lock:
@@ -257,9 +261,24 @@ def get_model(requested=None, job_id=None):
                     status="loading_model",
                     message=f"Speech model '{size}' load ho raha hai...",
                 )
-            _model = WhisperModel(size, device="auto", compute_type="int8")
+            if IS_RENDER:
+                _model = WhisperModel(
+                    size, device="cpu", compute_type="int8",
+                    cpu_threads=1, num_workers=1,
+                )
+            else:
+                _model = WhisperModel(size, device="auto", compute_type="int8")
             _model_name = size
     return _model
+
+
+def release_model():
+    """Frees Whisper model RAM before ffmpeg runs on low-RAM cloud servers."""
+    global _model, _model_name
+    with _model_lock:
+        _model = None
+        _model_name = None
+    gc.collect()
 
 
 def probe_media(path):
@@ -705,14 +724,27 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     model = get_model(model_name, job_id=job_id)
 
     task = "translate" if script == "english" else "transcribe"
-    segments, _info = model.transcribe(
-        audio,
-        language=language or None,
-        task=task,
-        word_timestamps=True,
-        vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 450},
-    )
+    if IS_RENDER:
+        # Low-RAM mode: skip Silero ONNX VAD session & use greedy decoding
+        segments, _info = model.transcribe(
+            audio,
+            language=language or None,
+            task=task,
+            beam_size=1,
+            best_of=1,
+            condition_on_previous_text=False,
+            word_timestamps=True,
+            vad_filter=False,
+        )
+    else:
+        segments, _info = model.transcribe(
+            audio,
+            language=language or None,
+            task=task,
+            word_timestamps=True,
+            vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 450},
+        )
 
     words = []
     for seg in segments:
@@ -729,6 +761,7 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
                 "end": float(w.end),
                 "text": txt,
             })
+    del audio
     return words
 
 
@@ -790,13 +823,23 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
     else:
         cmd += ["-an"]
 
+    preset = q["preset"]
+    crf = q["crf"]
+    enc_threads = []
+    if IS_RENDER:
+        # Keep libx264 memory buffers safely under Render Free 512MB RAM limit
+        preset = "veryfast"
+        crf = str(max(int(crf), 20))
+        enc_threads = ["-threads", "2", "-x264-params", "rc-lookahead=10:ref=2"]
+
     cmd += [
         "-c:v", "libx264",
-        "-preset", q["preset"],
-        "-crf", q["crf"],
+        "-preset", preset,
+        "-crf", crf,
         "-profile:v", "high",
         "-level", "4.1",
         "-pix_fmt", "yuv420p",
+        *enc_threads,
         "-shortest",
         "-movflags", "+faststart",
         name,
@@ -909,6 +952,8 @@ def run_job(job_id, cfg):
                                 os.remove(wav_path)
                         except OSError:
                             pass
+                        if IS_RENDER:
+                            release_model()  # Free Whisper RAM before ffmpeg starts!
 
                 if is_cancelled(job_id):
                     raise RuntimeError("Job cancel kar diya gaya.")
@@ -982,7 +1027,7 @@ def favicon():
 
 @app.route("/healthz")
 def healthz():
-    return jsonify(ok=True, model=default_model_name())
+    return jsonify(ok=True, model=default_model_name(), cloud_free=IS_RENDER)
 
 
 @app.route("/api/info")
@@ -1081,6 +1126,8 @@ def create_job():
         script = "hinglish"
 
     model_name = (data.get("model") or default_model_name()).strip().lower()
+    if IS_RENDER and model_name not in ("tiny", "base"):
+        model_name = "tiny"
     if model_name not in ALLOWED_MODELS:
         model_name = default_model_name()
 

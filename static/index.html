@@ -394,6 +394,9 @@
           <div class="video-sub" id="vSub"></div>
         </div>
       </div>
+      <p class="muted" id="cloudYtNote" style="display:none;margin-top:8px;color:var(--warn)">
+        💡 Cloud server IP par kuch YouTube videos block hoti hain — error aaye toh upar <b>Upload Video</b> tab use karo (100% bina error ke!).
+      </p>
     </div>
 
     <div id="uploadSourcePanel" style="display:none">
@@ -932,6 +935,21 @@
   $("addRangeBtn").onclick = () => setClipCount(clipCount + 1);
   syncCustomRowCount();
   updateStartButtonLabel();
+
+  // ---- auto-detect Render Free Tier via /healthz to prevent 512MB OOM ----
+  fetch("/healthz").then(r => r.json()).then(h => {
+    if (h && h.cloud_free) {
+      const mSel = $("model");
+      mSel.value = h.model || "tiny";
+      [...mSel.options].forEach(opt => {
+        if (opt.value === "small" || opt.value === "medium") {
+          opt.disabled = true;
+          opt.textContent += " — 512MB limit";
+        }
+      });
+      $("cloudYtNote").style.display = "block";
+    }
+  }).catch(() => {});
 
   // ---- source tabs (YouTube Link vs Upload Video) ----
   document.querySelectorAll('[data-src]').forEach(btn => {

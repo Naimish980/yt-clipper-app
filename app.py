@@ -1223,6 +1223,149 @@ def cancel_job(job_id):
     return jsonify(ok=True)
 
 
+def run_download_only(job_id, url, quality_key, fmt_type="mp4"):
+    """Downloads a full YouTube video as MP4 or audio as MP3 for direct browser download."""
+    job_dir = os.path.join(OUT_DIR, job_id)
+    os.makedirs(job_dir, exist_ok=True)
+    norm_url = normalize_yt_url(url)
+    try:
+        with PIPE_LOCK:
+            prune_old_jobs()
+            update_job(job_id, status="downloading", progress=5, message="Download start ho raha hai...")
+
+            def hook(d):
+                if is_cancelled(job_id):
+                    raise RuntimeError("Download cancel kar diya gaya.")
+                st = d.get("status")
+                if st == "downloading":
+                    total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                    got = d.get("downloaded_bytes") or 0
+                    if total > 0:
+                        pct = int(clamp((got / total) * 100, 0, 100))
+                        update_job(
+                            job_id,
+                            status="downloading",
+                            progress=5 + int(pct * 0.85),
+                            message=f"Downloading... {pct}%",
+                        )
+                elif st == "finished":
+                    update_job(job_id, status="downloading", progress=92, message="File prepare ho rahi hai...")
+
+            if fmt_type == "mp3":
+                opts = {
+                    "format": "ba/b",
+                    "outtmpl": os.path.join(job_dir, "media.%(ext)s"),
+                    "noplaylist": True,
+                    "quiet": True,
+                    "no_warnings": True,
+                    "noprogress": True,
+                    "retries": 5,
+                    "socket_timeout": 30,
+                    "progress_hooks": [hook],
+                    "postprocessors": [{
+                        "key": "FFmpegExtractAudio",
+                        "preferredcodec": "mp3",
+                        "preferredquality": "192",
+                    }],
+                }
+                final_ext = ".mp3"
+            else:
+                h_map = {"1080": 1080, "720": 720, "480": 480}
+                h = h_map.get(str(quality_key), 720)
+                opts = {
+                    "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b",
+                    "merge_output_format": "mp4",
+                    "outtmpl": os.path.join(job_dir, "media.%(ext)s"),
+                    "noplaylist": True,
+                    "quiet": True,
+                    "no_warnings": True,
+                    "noprogress": True,
+                    "retries": 5,
+                    "socket_timeout": 30,
+                    "progress_hooks": [hook],
+                }
+                final_ext = ".mp4"
+
+            js_rt = detect_js_runtimes()
+            if js_rt:
+                opts["js_runtimes"] = js_rt
+
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(norm_url, download=True)
+
+            files = [
+                p for p in glob.glob(os.path.join(job_dir, f"media*{final_ext}"))
+                if os.path.isfile(p) and os.path.getsize(p) > 0
+            ]
+            if not files:
+                files = [
+                    p for p in glob.glob(os.path.join(job_dir, "media.*"))
+                    if os.path.isfile(p) and not p.endswith((".part", ".ytdl", ".temp")) and os.path.getsize(p) > 0
+                ]
+            if not files:
+                raise RuntimeError("Download file save nahi ho payi.")
+
+            src_file = max(files, key=os.path.getsize)
+            actual_ext = os.path.splitext(src_file)[1] or final_ext
+            target_name = f"clip_0{actual_ext}"
+            target_path = os.path.join(job_dir, target_name)
+            if src_file != target_path:
+                os.replace(src_file, target_path)
+
+            title = re.sub(r'[\\/*?:"<>|]+', "", (info.get("title") or "video")).strip()[:60] or "video"
+            size_mb = round(os.path.getsize(target_path) / (1024 * 1024), 1)
+            update_job(
+                job_id,
+                status="done",
+                progress=100,
+                message=f"Ready! {title}{actual_ext} ({size_mb} MB)",
+                download_file={
+                    "name": f"{title}{actual_ext}",
+                    "size_mb": size_mb,
+                    "url": f"/dl/{job_id}/{target_name}",
+                },
+            )
+    except Exception as exc:  # noqa: BLE001
+        shutil.rmtree(job_dir, ignore_errors=True)
+        update_job(job_id, status="error", progress=0, message=friendly_yt_error(exc))
+
+
+@app.route("/api/download", methods=["POST"])
+def start_download_only():
+    data = request.get_json(force=True, silent=True) or {}
+    url = (data.get("url") or "").strip()
+    if not valid_url(url):
+        return jsonify(error="Sahi YouTube link daalo"), 400
+    fmt_type = (data.get("format") or "mp4").strip().lower()
+    if fmt_type not in ("mp4", "mp3"):
+        fmt_type = "mp4"
+    quality = str(data.get("quality") or "720")
+
+    job_id = uuid.uuid4().hex[:12]
+    with JOBS_LOCK:
+        JOBS[job_id] = {
+            "id": job_id,
+            "status": "queued",
+            "progress": 1,
+            "message": "Queue mein hai...",
+            "clips": [],
+            "slots": [],
+            "download_file": None,
+            "cancel_requested": False,
+            "created_at": time.time(),
+        }
+    threading.Thread(target=run_download_only, args=(job_id, url, quality, fmt_type), daemon=True).start()
+    return jsonify(id=job_id)
+
+
+@app.route("/dl/<job_id>/<name>")
+def serve_download_file(job_id, name):
+    if not JOB_ID_RE.match(job_id) or not re.match(r"^clip_0\.(mp4|mp3|mkv|webm)$", name):
+        return jsonify(error="Invalid file request"), 400
+    dl_name = (request.args.get("name") or name).replace('"', "").replace("\r", "").replace("\n", "")
+    return send_from_directory(os.path.join(OUT_DIR, job_id), name, as_attachment=True, download_name=dl_name)
+
+
 @app.route("/outputs/<job_id>/<name>")
 def get_output(job_id, name):
     if not JOB_ID_RE.match(job_id) or not CLIP_NAME_RE.match(name):

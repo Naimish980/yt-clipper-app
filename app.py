@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import wave
 
@@ -717,7 +719,105 @@ def load_wav_float32(wav_path):
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def transcribe_with_groq(wav_path, language, script):
+    """
+    Uses Groq's free-tier Whisper API (whisper-large-v3-turbo) for fast, high-accuracy
+    Hinglish captions with ZERO Whisper RAM usage on Render Free Tier.
+    Returns list of {'start', 'end', 'text'} dicts, or raises on failure so caller falls back.
+    """
+    api_key = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY not set")
+
+    boundary = "----YTClipperGroq" + uuid.uuid4().hex
+    parts = []
+
+    def add_field(name, val):
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+            f"{val}\r\n".encode("utf-8")
+        )
+
+    add_field("model", os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo"))
+    add_field("response_format", "verbose_json")
+    add_field("timestamp_granularities[]", "word")
+    if language:
+        add_field("language", language)
+
+    with open(wav_path, "rb") as f:
+        wav_bytes = f.read()
+    parts.append(
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="clip.wav"\r\n'
+        f"Content-Type: audio/wav\r\n\r\n".encode("utf-8")
+        + wav_bytes
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    body = b"".join(parts)
+
+    url = (
+        "https://api.groq.com/openai/v1/audio/translations"
+        if script == "english"
+        else "https://api.groq.com/openai/v1/audio/transcriptions"
+    )
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "yt-clipper/1.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    words = []
+    raw_words = data.get("words") or []
+    if raw_words:
+        for w in raw_words:
+            txt = (w.get("word") or "").strip()
+            if not txt:
+                continue
+            if script == "hinglish":
+                txt = to_hinglish(txt)
+            if txt:
+                words.append({
+                    "start": float(w.get("start") or 0),
+                    "end": float(w.get("end") or 0),
+                    "text": txt,
+                })
+    else:
+        # Fallback if translations endpoint returns segments without word timings
+        for seg in data.get("segments") or []:
+            st = float(seg.get("start") or 0)
+            en = float(seg.get("end") or st + 1.0)
+            toks = [t for t in (seg.get("text") or "").split() if t.strip()]
+            if not toks:
+                continue
+            step = max(0.08, (en - st) / len(toks))
+            for idx, tok in enumerate(toks):
+                txt = to_hinglish(tok) if script == "hinglish" else tok
+                if txt:
+                    words.append({
+                        "start": st + idx * step,
+                        "end": min(en, st + (idx + 1) * step),
+                        "text": txt,
+                    })
+    return words
+
+
 def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
+    # If user configured free GROQ_API_KEY, use ultra-fast 0MB-RAM cloud Whisper first!
+    if (os.environ.get("GROQ_API_KEY") or "").strip():
+        try:
+            return transcribe_with_groq(wav_path, language, script)
+        except Exception:  # noqa: BLE001
+            pass  # Gracefully fall back to local faster-whisper
+
     audio = load_wav_float32(wav_path)
     if audio.size < 1600:
         return []
@@ -1027,7 +1127,8 @@ def favicon():
 
 @app.route("/healthz")
 def healthz():
-    return jsonify(ok=True, model=default_model_name(), cloud_free=IS_RENDER)
+    engine = "groq" if (os.environ.get("GROQ_API_KEY") or "").strip() else "local"
+    return jsonify(ok=True, model=default_model_name(), cloud_free=IS_RENDER, whisper_engine=engine)
 
 
 @app.route("/api/info")

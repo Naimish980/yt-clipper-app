@@ -35,7 +35,7 @@ RUN mkdir -p /usr/share/fonts/truetype/ytclipper \
     && cp fonts/*.ttf /usr/share/fonts/truetype/ytclipper/ \
     && fc-cache -fv
 
-COPY app.py hinglish.py highlights.py ./
+COPY app.py hinglish.py highlights.py transcribe_worker.py ./
 COPY static ./static
 
 RUN mkdir -p outputs

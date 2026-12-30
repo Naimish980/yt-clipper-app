@@ -29,7 +29,6 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 from flask import Flask, jsonify, request, send_from_directory
 import yt_dlp
-from faster_whisper import WhisperModel
 
 from hinglish import to_hinglish
 from highlights import find_best_highlights
@@ -369,6 +368,7 @@ def get_model(requested=None, job_id=None):
                     status="loading_model",
                     message=f"Speech model '{size}' load ho raha hai...",
                 )
+            from faster_whisper import WhisperModel  # lazy import saves ~120MB RAM on boot!
             if IS_RENDER:
                 _model = WhisperModel(
                     size, device="cpu", compute_type="int8",
@@ -1064,6 +1064,24 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
         except Exception:  # noqa: BLE001
             pass  # Gracefully fall back to local faster-whisper
 
+    # On Render Free Tier (512MB RAM): run Whisper in an exiting child subprocess so
+    # Linux reclaims 100% of CTranslate2 memory arenas BEFORE ffmpeg runs!
+    if IS_RENDER:
+        size = (model_name or default_model_name()).strip().lower()
+        if size not in ("tiny", "base"):
+            size = "tiny"
+        worker = os.path.join(BASE, "transcribe_worker.py")
+        res = subprocess.run(
+            [os.sys.executable, worker, wav_path, size, language or "", script],
+            cwd=BASE, capture_output=True, text=True, timeout=180, check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            try:
+                return json.loads(res.stdout.strip())
+            except ValueError:
+                return []
+        return []
+
     audio = load_wav_float32(wav_path)
     if audio.size < 1600:
         return []
@@ -1185,7 +1203,12 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         # Lowest RAM + fastest encoding on Render Free Tier (0.1 vCPU / 512MB RAM)
         preset = "ultrafast"
         crf = str(max(int(crf), 23))
-        enc_threads = ["-threads", "1", "-x264-params", "rc-lookahead=0:ref=1:bframes=0"]
+        enc_threads = [
+            "-threads", "1",
+            "-filter_threads", "1",
+            "-filter_complex_threads", "1",
+            "-x264-params", "rc-lookahead=0:ref=1:bframes=0",
+        ]
 
     cmd += [
         "-c:v", "libx264",

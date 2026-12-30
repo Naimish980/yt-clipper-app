@@ -757,6 +757,7 @@
         }
       });
       $("cloudNote").style.display = "block";
+      $("quality").value = "balanced"; // 5x faster on Render 0.1 vCPU Free Tier
     }
   }).catch(() => {});
 
@@ -1100,7 +1101,8 @@
         if (!el) { el = document.createElement("div"); el.id = id; resEl.appendChild(el); }
         el.className = "slot-pending";
         const scoreTag = slot.score ? ` · 🔥${slot.score}` : "";
-        el.innerHTML = `<div class="slot-spinner"></div><strong style="font-size:12.5px">Clip ${idx}${scoreTag}</strong><span style="font-size:11px;color:var(--warn)">${STAGE_TEXT[slot.status] || "Working..."}</span><span class="muted">${slot.start}→${slot.end}</span>`;
+        const det = slot.detail ? ` ${slot.detail}` : "";
+        el.innerHTML = `<div class="slot-spinner"></div><strong style="font-size:12.5px">Clip ${idx}${scoreTag}</strong><span style="font-size:11px;color:var(--warn)">${STAGE_TEXT[slot.status] || "Working..."}${det}</span><span class="muted">${slot.start}→${slot.end}</span>`;
       }
     });
     $("dlAllBtn").style.display = lastClips.length > 1 ? "inline-block" : "none";

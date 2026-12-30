@@ -1111,7 +1111,7 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     return words
 
 
-def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script):
+def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None):
     length = max(0.5, end - start)
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
@@ -1124,8 +1124,17 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         with open(ass_path, "w", encoding="utf-8-sig") as f:
             f.write(build_ass(chunks, style, length, script=script))
 
+    # On Render Free Tier (0.1 vCPU / 512MB RAM), optimize speed & RAM heavily
+    if IS_RENDER and quality_key in ("balanced", "fast"):
+        out_w, out_h, scale_flag = 720, 1280, "fast_bilinear"
+    elif IS_RENDER:
+        out_w, out_h, scale_flag = 1080, 1920, "bilinear"
+    else:
+        out_w, out_h, scale_flag = 1080, 1920, "lanczos"
+
     cmd = [
-        "ffmpeg", "-y", "-v", "error",
+        "ffmpeg", "-y", "-v", "error", "-nostats",
+        "-progress", "pipe:1",
         "-ss", f"{start:.3f}",
         "-i", src,
         "-t", f"{length:.3f}",
@@ -1137,12 +1146,13 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         sub_filter += f":fontsdir={rel_fonts}"
 
     if framing == "blur":
+        blur_rad = "16:3" if IS_RENDER else "25:5"
         fc = (
-            "[0:v:0]split=2[bg][fg];"
-            "[bg]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-            "crop=1080:1920,boxblur=25:5,eq=brightness=-0.12[bg2];"
-            "[fg]scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos[fg2];"
-            "[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
+            f"[0:v:0]split=2[bg][fg];"
+            f"[bg]scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+            f"crop={out_w}:{out_h},boxblur={blur_rad},eq=brightness=-0.12[bg2];"
+            f"[fg]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags={scale_flag}[fg2];"
+            f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
         if has_subs:
             fc += f",{sub_filter}[vout]"
@@ -1153,18 +1163,17 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         vf = (
             "crop='min(iw,trunc(ih*9/16/2)*2)':'min(ih,trunc(iw*16/9/2)*2)':"
             "(iw-ow)/2:(ih-oh)/2,"
-            "scale=1080:1920:flags=lanczos,setsar=1"
+            f"scale={out_w}:{out_h}:flags={scale_flag},setsar=1"
         )
         if has_subs:
             vf += f",{sub_filter}"
         cmd += ["-map", "0:v:0", "-vf", vf]
 
     if has_audio:
-        # Clean audio sync starting at 0.000s (no negative/positive PTS drift)
         cmd += [
             "-map", "0:a:0",
             "-af", "aresample=async=1:first_pts=0",
-            "-c:a", "aac", "-b:a", q["audio_br"], "-ar", "48000", "-ac", "2",
+            "-c:a", "aac", "-b:a", ("128k" if IS_RENDER else q["audio_br"]), "-ar", "48000", "-ac", "2",
         ]
     else:
         cmd += ["-an"]
@@ -1173,10 +1182,10 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
     crf = q["crf"]
     enc_threads = []
     if IS_RENDER:
-        # Keep libx264 memory buffers safely under Render Free 512MB RAM limit
-        preset = "veryfast"
-        crf = str(max(int(crf), 20))
-        enc_threads = ["-threads", "2", "-x264-params", "rc-lookahead=10:ref=2"]
+        # 4x-6x faster on Render 0.1 vCPU & much lower RAM!
+        preset = "ultrafast"
+        crf = str(max(int(crf), 22))
+        enc_threads = ["-threads", "2", "-x264-params", "rc-lookahead=5:ref=1"]
 
     cmd += [
         "-c:v", "libx264",
@@ -1191,15 +1200,44 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         name,
     ]
 
+    t0 = time.time()
+    last_emit = 0.0
+    proc = subprocess.Popen(
+        cmd, cwd=job_dir,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, bufsize=1,
+    )
     try:
-        subprocess.run(cmd, cwd=job_dir, check=True, capture_output=True)
-    except subprocess.CalledProcessError as e:
-        tail = (e.stderr or b"").decode("utf-8", "ignore").strip().splitlines()[-3:]
+        for line in proc.stdout:
+            if time.time() - t0 > 300:
+                proc.kill()
+                raise RuntimeError("Clip render timeout (5 min se zyada laga) — chhoti clip duration ya Fast quality try karo.")
+            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                val = line.split("=", 1)[1].strip()
+                if val.isdigit():
+                    sec_done = int(val) / 1_000_000.0
+                    pct = int(clamp((sec_done / length) * 100, 0, 99))
+                    now = time.time()
+                    if on_progress and (now - last_emit >= 0.8 or pct >= 99):
+                        last_emit = now
+                        on_progress(pct, int(now - t0))
+        stderr_out = proc.stderr.read()
+        ret = proc.wait(timeout=15)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+
+    if ret != 0:
+        tail = (stderr_out or "").strip().splitlines()[-3:]
         raise RuntimeError("Video render error: " + (" | ".join(tail) or "ffmpeg failed"))
 
     out_path = os.path.join(job_dir, name)
     if not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
         raise RuntimeError(f"Clip {name} sahi se save nahi ho paya.")
+    return f"{out_w}×{out_h}"
 
 
 def find_upload_file(upload_id):
@@ -1334,17 +1372,29 @@ def run_job(job_id, cfg):
                 if is_cancelled(job_id):
                     raise RuntimeError("Job cancel kar diya gaya.")
 
-                update_slot(job_id, i, status="rendering")
+                update_slot(job_id, i, status="rendering", detail="0%")
                 update_job(
                     job_id,
                     status="cutting",
-                    progress=base_pct + int(30 / total_clips),
-                    message=f"Clip {i}/{total_clips} HD 9:16 render ho raha hai...",
+                    progress=base_pct + int(15 / total_clips),
+                    message=f"Clip {i}/{total_clips} render ho raha hai... 0%",
                 )
                 name = f"clip_{i}.mp4"
-                make_clip(
+
+                def _on_clip_prog(cpct, elapsed_s, _i=i, _base=base_pct):
+                    overall = _base + int((15 + cpct * 0.45) / total_clips)
+                    update_slot(job_id, _i, status="rendering", detail=f"{cpct}% ({elapsed_s}s)")
+                    update_job(
+                        job_id,
+                        status="cutting",
+                        progress=min(99, overall),
+                        message=f"Clip {_i}/{total_clips} render ho raha hai... {cpct}% ({elapsed_s}s)",
+                    )
+
+                res_label = make_clip(
                     src, job_dir, name, s, e, words,
                     cfg["style"], cfg["quality"], cfg["framing"], has_audio, script,
+                    on_progress=_on_clip_prog,
                 )
 
                 out_path = os.path.join(job_dir, name)
@@ -1357,7 +1407,7 @@ def run_job(job_id, cfg):
                     "end": fmt_time(e),
                     "duration": f"{int(round(length))}s",
                     "size_mb": size_mb,
-                    "resolution": "1080×1920",
+                    "resolution": res_label,
                     "has_audio": bool(out_meta.get("has_audio")),
                     "score": meta_plan[i - 1].get("score"),
                     "reason": meta_plan[i - 1].get("reason") or "",

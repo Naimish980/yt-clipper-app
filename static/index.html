@@ -459,6 +459,35 @@
         <p class="muted">Khud Start (<code>0:30</code>), End (<code>1:00</code>) ya Seconds badal sakte ho.</p>
       </details>
 
+      <label>Screen Layout (Streamer / Game)</label>
+      <div class="chips scroll-strip" id="framingChips">
+        <button class="chip active" type="button" data-f="crop">Full Crop</button>
+        <button class="chip" type="button" data-f="split">🎮 Streamer Split</button>
+        <button class="chip" type="button" data-f="blur">Full View (Blur BG)</button>
+      </div>
+      <div id="cropFocusBox" style="margin-top:8px">
+        <div class="chips scroll-strip" id="focusChips">
+          <button class="chip" type="button" data-x="0">◀ Left</button>
+          <button class="chip" type="button" data-x="25">Mid-L</button>
+          <button class="chip active" type="button" data-x="50">Center</button>
+          <button class="chip" type="button" data-x="75">Mid-R</button>
+          <button class="chip" type="button" data-x="100">Right ▶</button>
+        </div>
+        <div class="flex-row" style="margin-top:6px">
+          <span class="muted" style="white-space:nowrap">Focus: <b id="cropXVal">50%</b></span>
+          <input type="range" id="cropX" min="0" max="100" value="50">
+        </div>
+      </div>
+      <div id="camPosBox" style="display:none;margin-top:8px">
+        <span class="muted" style="display:block;margin-bottom:4px">Streamer Facecam kahan hai?</span>
+        <div class="chips scroll-strip" id="camPosChips">
+          <button class="chip active" type="button" data-cam="bl">Bottom Left</button>
+          <button class="chip" type="button" data-cam="br">Bottom Right</button>
+          <button class="chip" type="button" data-cam="tl">Top Left</button>
+          <button class="chip" type="button" data-cam="tr">Top Right</button>
+        </div>
+      </div>
+
       <label>Font Chuno (22 Fonts)</label>
       <div class="font-grid" id="fontGrid">
         <button class="font-btn active" type="button" data-font="Poppins ExtraBold" data-css="'Poppins', sans-serif"><span class="font-aa" style="font-family:'Poppins',sans-serif;font-weight:800">Aa</span><span class="font-name">Poppins</span></button>
@@ -525,7 +554,7 @@
 
       <!-- Advanced Settings neatly tucked away -->
       <details class="more">
-        <summary>⚙️ More Settings (Quality, Framing, Script, Size, Model...)</summary>
+        <summary>⚙️ More Settings (Quality, Script, Size, Model...)</summary>
         <div class="row">
           <div>
             <label>Video Quality</label>
@@ -534,23 +563,6 @@
               <option value="ultra">Ultra · 1440p</option>
               <option value="balanced">Balanced · 1080p</option>
               <option value="fast">Fast · 720p</option>
-            </select>
-          </div>
-          <div>
-            <label>Framing (9:16)</label>
-            <select id="framing">
-              <option value="crop" selected>Full Crop (Reels)</option>
-              <option value="blur">Blur BG Fit (Full)</option>
-            </select>
-          </div>
-        </div>
-        <div class="row">
-          <div>
-            <label>Caption Script</label>
-            <select id="script">
-              <option value="hinglish" selected>Hinglish (Roman)</option>
-              <option value="hindi">Hindi (Devanagari)</option>
-              <option value="english">English (Translate)</option>
             </select>
           </div>
           <div>
@@ -564,6 +576,14 @@
         </div>
         <div class="row">
           <div>
+            <label>Caption Script</label>
+            <select id="script">
+              <option value="hinglish" selected>Hinglish (Roman)</option>
+              <option value="hindi">Hindi (Devanagari)</option>
+              <option value="english">English (Translate)</option>
+            </select>
+          </div>
+          <div>
             <label>Position</label>
             <select id="pos">
               <option value="bottom" selected>Bottom</option>
@@ -571,6 +591,8 @@
               <option value="top">Top</option>
             </select>
           </div>
+        </div>
+        <div class="row">
           <div>
             <label>Outline</label>
             <select id="outline">
@@ -578,6 +600,13 @@
               <option value="medium" selected>Medium</option>
               <option value="thick">Thick</option>
               <option value="off">Off</option>
+            </select>
+          </div>
+          <div>
+            <label>Anim Speed</label>
+            <select id="animSpeed">
+              <option value="snappy" selected>Snappy</option>
+              <option value="smooth">Smooth</option>
             </select>
           </div>
         </div>
@@ -593,13 +622,6 @@
         </div>
         <div class="row">
           <div>
-            <label>Anim Speed</label>
-            <select id="animSpeed">
-              <option value="snappy" selected>Snappy</option>
-              <option value="smooth">Smooth</option>
-            </select>
-          </div>
-          <div>
             <label>AI Model</label>
             <select id="model">
               <option value="tiny">Tiny (Cloud Free)</option>
@@ -607,6 +629,10 @@
               <option value="small" selected>Small (Local Best)</option>
               <option value="medium">Medium (Heavy)</option>
             </select>
+          </div>
+          <div>
+            <label>Skip Start Time</label>
+            <input type="text" id="skipTime" value="0:00" placeholder="0:00">
           </div>
         </div>
         <div class="row">
@@ -623,10 +649,6 @@
           <div>
             <label>Custom Font Name</label>
             <input type="text" id="font" value="Poppins ExtraBold" placeholder="Type font...">
-          </div>
-          <div>
-            <label>Skip Start Time</label>
-            <input type="text" id="skipTime" value="0:00" placeholder="0:00">
           </div>
         </div>
         <div class="flex-row" style="margin-top:10px;gap:14px;flex-wrap:wrap;font-size:12.5px">
@@ -711,6 +733,9 @@
 
   let uploadedId = null;
   let clipMode = "best";
+  let framingMode = "crop";
+  let cropX = 50;
+  let camPos = "bl";
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -1024,6 +1049,40 @@
   }
   syncRanges();
 
+  // ---- framing, crop focus (Left/Center/Right), & streamer facecam split ----
+  $("framingChips").querySelectorAll(".chip").forEach(b => {
+    b.onclick = () => {
+      $("framingChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      framingMode = b.dataset.f;
+      $("cropFocusBox").style.display = framingMode === "crop" ? "block" : "none";
+      $("camPosBox").style.display = framingMode === "split" ? "block" : "none";
+      if (framingMode === "split") {
+        // Middle seam looks super clean between Game (top) and Facecam (bottom)
+        $("pos").value = "middle";
+        style.pos = "middle";
+        refreshPreview();
+      }
+    };
+  });
+
+  function setCropX(v) {
+    cropX = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+    $("cropX").value = cropX;
+    $("cropXVal").textContent = cropX + "%";
+    $("focusChips").querySelectorAll(".chip").forEach(c => c.classList.toggle("active", Number(c.dataset.x) === cropX));
+  }
+  $("cropX").oninput = e => setCropX(e.target.value);
+  $("focusChips").querySelectorAll(".chip").forEach(b => b.onclick = () => setCropX(b.dataset.x));
+
+  $("camPosChips").querySelectorAll(".chip").forEach(b => {
+    b.onclick = () => {
+      $("camPosChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      camPos = b.dataset.cam;
+    };
+  });
+
   // ---- font / anim / combo / advanced bindings ----
   $("fontGrid").querySelectorAll(".font-btn").forEach(btn => {
     btn.onclick = () => {
@@ -1123,7 +1182,9 @@
       upload_id: uploadedId || "",
       mode: clipMode,
       quality: $("quality").value,
-      framing: $("framing").value,
+      framing: framingMode,
+      crop_x: cropX,
+      cam_pos: camPos,
       script: $("script").value,
       language: $("lang").value,
       model: $("model").value,

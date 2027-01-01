@@ -1129,7 +1129,7 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     return words
 
 
-def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38, split_style="full_cam", cam_w_pct=36, cam_h_pct=40, cam_x_off=0):
+def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38, split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10):
     length = max(0.5, end - start)
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
@@ -1520,9 +1520,9 @@ def run_job(job_id, cfg):
                     cam_layout=cfg.get("cam_layout", "bottom"),
                     cam_ratio=cfg.get("cam_ratio", 38),
                     split_style=cfg.get("split_style", "full_cam"),
-                    cam_w_pct=cfg.get("cam_w_pct", 36),
+                    cam_w_pct=cfg.get("cam_w_pct", 28),
                     cam_h_pct=cfg.get("cam_h_pct", 40),
-                    cam_x_off=cfg.get("cam_x_off", 0),
+                    cam_x_off=cfg.get("cam_x_off", 10),
                 )
 
                 out_path = os.path.join(job_dir, name)
@@ -1575,7 +1575,9 @@ def run_job(job_id, cfg):
 
 @app.route("/")
 def index():
-    return app.send_static_file("index.html")
+    resp = app.send_static_file("index.html")
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
 
 
 @app.route("/favicon.ico")
@@ -1758,9 +1760,9 @@ def create_job():
         cam_ratio = 38
 
     try:
-        cam_w_pct = int(clamp(float(data.get("cam_w_pct", 36)), 16.0, 50.0))
+        cam_w_pct = int(clamp(float(data.get("cam_w_pct", 28)), 16.0, 50.0))
     except (TypeError, ValueError):
-        cam_w_pct = 36
+        cam_w_pct = 28
 
     try:
         cam_h_pct = int(clamp(float(data.get("cam_h_pct", 40)), 22.0, 60.0))
@@ -1768,9 +1770,9 @@ def create_job():
         cam_h_pct = 40
 
     try:
-        cam_x_off = int(clamp(float(data.get("cam_x_off", 0)), 0.0, 25.0))
+        cam_x_off = int(clamp(float(data.get("cam_x_off", 10)), 0.0, 25.0))
     except (TypeError, ValueError):
-        cam_x_off = 0
+        cam_x_off = 10
 
     script = (data.get("script") or "hinglish").strip().lower()
     if script not in ("hinglish", "hindi", "english"):

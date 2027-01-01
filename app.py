@@ -8,6 +8,7 @@ YT Clipper - High-quality 9:16 Shorts generator with:
 """
 import gc
 import glob
+import hashlib
 import ipaddress
 import json
 import os
@@ -35,9 +36,15 @@ from highlights import find_best_highlights
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(BASE, "outputs")
+CACHE_DIR = os.path.join(OUT_DIR, "_cache")
 FONTS_DIR = os.path.join(BASE, "fonts")
 os.makedirs(OUT_DIR, exist_ok=True)
+os.makedirs(CACHE_DIR, exist_ok=True)
 IS_RENDER = bool(os.environ.get("RENDER"))
+MAX_CACHE_BYTES = 800 * 1024 * 1024  # 800 MB cap so disk never fills up
+MAX_CACHE_FILES = 2
+_hw_encoder = None
+_hw_lock = threading.Lock()
 
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB direct upload cap
@@ -56,10 +63,10 @@ HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 UPLOAD_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
 
 QUALITY_PRESETS = {
-    "ultra": {"height": 1440, "crf": "16", "preset": "medium", "audio_br": "256k"},
-    "high": {"height": 1080, "crf": "18", "preset": "medium", "audio_br": "192k"},
-    "balanced": {"height": 1080, "crf": "21", "preset": "fast", "audio_br": "160k"},
-    "fast": {"height": 720, "crf": "22", "preset": "veryfast", "audio_br": "128k"},
+    "ultra": {"height": 1440, "crf": "17", "preset": "faster", "audio_br": "256k"},
+    "high": {"height": 1080, "crf": "19", "preset": "veryfast", "audio_br": "192k"},
+    "balanced": {"height": 1080, "crf": "21", "preset": "veryfast", "audio_br": "160k"},
+    "fast": {"height": 720, "crf": "22", "preset": "superfast", "audio_br": "128k"},
 }
 
 COLOUR_COMBOS = {
@@ -299,7 +306,7 @@ def friendly_yt_error(exc):
         return "Ye video private hai, download nahi ho sakti."
     if "unavailable" in low or "removed" in low:
         return "Ye video available nahi hai ya delete ho chuki hai."
-    if "sign in" in low or "age" in low or "confirm you're not a bot" in low:
+    if "sign in" in low or "age-restricted" in low or "age gate" in low or "confirm you're not a bot" in low:
         return "YouTube verification / login maang raha hai is server IP par. 'Upload Video' tab se file upload karke instant clip banao!"
     if "live" in low and "ended" not in low:
         return "Live stream abhi chal rahi hai; stream khatam hone ke baad clip banao."
@@ -341,6 +348,15 @@ def prune_old_jobs():
                 del JOBS[jid]
     for jid in stale:
         shutil.rmtree(os.path.join(OUT_DIR, jid), ignore_errors=True)
+    # Also prune old kept local upload folders (> 1h)
+    for name in os.listdir(OUT_DIR):
+        if name.startswith("up_"):
+            full = os.path.join(OUT_DIR, name)
+            try:
+                if os.path.isdir(full) and now - os.path.getmtime(full) > 3600:
+                    shutil.rmtree(full, ignore_errors=True)
+            except OSError:
+                pass
 
 
 def default_model_name():
@@ -351,6 +367,100 @@ def default_model_name():
     if env in ALLOWED_MODELS:
         return env
     return "small"
+
+
+def detect_hw_encoder():
+    """Probes fast H.264 hardware encoders once at startup (nvenc/qsv/amf -> libx264)."""
+    global _hw_encoder
+    with _hw_lock:
+        if _hw_encoder is not None:
+            return _hw_encoder
+        if IS_RENDER:
+            _hw_encoder = "libx264"
+            return _hw_encoder
+        for enc in ("h264_nvenc", "h264_qsv", "h264_amf"):
+            try:
+                res = subprocess.run(
+                    ["ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                     "-i", "color=c=black:s=640x360:d=0.3", "-c:v", enc, "-f", "null", "-"],
+                    capture_output=True, timeout=8, check=False,
+                )
+                if res.returncode == 0:
+                    _hw_encoder = enc
+                    return _hw_encoder
+            except Exception:  # noqa: BLE001
+                pass
+        _hw_encoder = "libx264"
+        return _hw_encoder
+
+
+def prune_cache():
+    """Keeps source cache tiny (<= 2 files, <= 800 MB, <= 24h)."""
+    if not os.path.isdir(CACHE_DIR):
+        return
+    entries = []
+    now = time.time()
+    for name in os.listdir(CACHE_DIR):
+        p = os.path.join(CACHE_DIR, name)
+        if not os.path.isfile(p):
+            continue
+        try:
+            st = os.stat(p)
+            if now - st.st_mtime > 86400:
+                os.remove(p)
+                continue
+            entries.append((st.st_mtime, st.st_size, p))
+        except OSError:
+            pass
+    entries.sort(reverse=True)  # newest first
+    total = 0
+    for idx, (_mt, sz, p) in enumerate(entries):
+        if idx >= MAX_CACHE_FILES or total + sz > MAX_CACHE_BYTES:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        else:
+            total += sz
+
+
+def cache_key_for(url, quality_key):
+    m = YT_RE.search(url or "")
+    tag = m.group(1) if m else hashlib.sha1((url or "").strip().encode("utf-8")).hexdigest()[:16]
+    return f"{tag}_{quality_key}"
+
+
+def get_cached_video(url, quality_key):
+    if IS_RENDER:
+        return None
+    ck = cache_key_for(url, quality_key)
+    p = os.path.join(CACHE_DIR, f"{ck}.mp4")
+    if os.path.isfile(p) and os.path.getsize(p) > 0:
+        try:
+            os.utime(p, None)  # mark recently used
+        except OSError:
+            pass
+        return p
+    return None
+
+
+def store_cached_video(src_path, url, quality_key):
+    if IS_RENDER or not src_path or not os.path.isfile(src_path):
+        return src_path
+    try:
+        prune_cache()
+        if os.path.getsize(src_path) > MAX_CACHE_BYTES // 2:
+            return src_path
+        ck = cache_key_for(url, quality_key)
+        dst = os.path.join(CACHE_DIR, f"{ck}.mp4")
+        if os.path.abspath(src_path) != os.path.abspath(dst):
+            shutil.copy2(src_path, dst)
+        if os.path.isfile(dst):
+            os.utime(dst, None)
+        prune_cache()
+        return dst if os.path.isfile(dst) else src_path
+    except OSError:
+        return src_path
 
 
 def get_model(requested=None, job_id=None):
@@ -375,7 +485,12 @@ def get_model(requested=None, job_id=None):
                     cpu_threads=1, num_workers=1,
                 )
             else:
-                _model = WhisperModel(size, device="auto", compute_type="int8")
+                # Half logical threads = exact physical cores (avoids OpenMP spinlock: 28s -> 5.3s!)
+                threads = max(2, min(6, (os.cpu_count() or 4) // 2))
+                _model = WhisperModel(
+                    size, device="cpu", compute_type="int8",
+                    cpu_threads=threads, num_workers=1,
+                )
             _model_name = size
     return _model
 
@@ -849,6 +964,14 @@ def download_video(url, job_dir, quality_key, job_id):
     if direct:
         return download_direct_url(direct, job_dir, job_id)
 
+    # Check local cache first (0s instant re-edits when tweaking fonts/cam!)
+    cached = get_cached_video(url, quality_key)
+    if cached:
+        media = probe_media(cached)
+        if media["duration"] > 0:
+            update_job(job_id, status="downloading", progress=36, message="⚡ Cached video mila (0s download)!")
+            return cached, media["duration"], media
+
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     h = q["height"]
     norm_url = normalize_yt_url(url) if is_youtube_url(url) else url.strip()
@@ -900,6 +1023,7 @@ def download_video(url, job_dir, quality_key, job_id):
             "noprogress": True,
             "retries": 5,
             "fragment_retries": 5,
+            "concurrent_fragment_downloads": 6,
             "extractor_retries": 3,
             "file_access_retries": 3,
             "socket_timeout": 30,
@@ -931,6 +1055,7 @@ def download_video(url, job_dir, quality_key, job_id):
                 media = probe_media(path)
                 duration = media["duration"] or float(info.get("duration") or 0)
                 if duration > 0:
+                    path = store_cached_video(path, url, quality_key)
                     return path, duration, media
             last_err = RuntimeError("Downloaded file empty ya invalid mili.")
         except Exception as exc:  # noqa: BLE001
@@ -942,6 +1067,77 @@ def download_video(url, job_dir, quality_key, job_id):
                 break
 
     raise RuntimeError(friendly_yt_error(last_err))
+
+
+def download_audio_only(url, job_dir, job_id):
+    """Downloads only the lightweight audio stream (~3-8 MB) for fast AI highlight analysis."""
+    norm_url = normalize_yt_url(url) if is_youtube_url(url) else url.strip()
+    opts = {
+        "format": "ba[ext=m4a]/ba/b",
+        "outtmpl": os.path.join(job_dir, "fast_audio.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "concurrent_fragment_downloads": 4,
+        "retries": 3,
+        "socket_timeout": 25,
+    }
+    js_rt = detect_js_runtimes()
+    if js_rt:
+        opts["js_runtimes"] = js_rt
+    update_job(job_id, status="downloading", progress=8, message="⚡ Fast audio download ho raha hai (best parts scan ke liye)...")
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(norm_url, download=True)
+    files = [p for p in glob.glob(os.path.join(job_dir, "fast_audio.*")) if os.path.isfile(p) and os.path.getsize(p) > 0 and not p.endswith((".part", ".ytdl"))]
+    if not files:
+        return None, 0.0
+    path = max(files, key=os.path.getsize)
+    media = probe_media(path)
+    dur = media["duration"] or float(info.get("duration") or 0)
+    return path, dur
+
+
+def download_video_section(url, out_dir, name_stem, start, end, quality_key, job_id):
+    """Downloads ONLY a small padded time range from YouTube (5x-10x faster than full video!)."""
+    q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
+    h = q["height"]
+    norm_url = normalize_yt_url(url)
+    pad_s = max(0.0, float(start) - 1.5)
+    pad_e = float(end) + 1.5
+
+    opts = {
+        "format": f"bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b",
+        "merge_output_format": "mp4",
+        "outtmpl": os.path.join(out_dir, f"{name_stem}.%(ext)s"),
+        "download_ranges": yt_dlp.utils.download_range_func(None, [(pad_s, pad_e)]),
+        "force_keyframes_at_cuts": False,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "concurrent_fragment_downloads": 4,
+        "retries": 3,
+        "socket_timeout": 25,
+    }
+    js_rt = detect_js_runtimes()
+    if js_rt:
+        opts["js_runtimes"] = js_rt
+
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        ydl.extract_info(norm_url, download=True)
+
+    cand = os.path.join(out_dir, f"{name_stem}.mp4")
+    if not os.path.exists(cand):
+        files = [p for p in glob.glob(os.path.join(out_dir, f"{name_stem}.*")) if os.path.isfile(p) and not p.endswith((".part", ".ytdl", ".temp"))]
+        if files:
+            cand = max(files, key=os.path.getsize)
+    if not os.path.exists(cand) or os.path.getsize(cand) == 0:
+        raise RuntimeError("Section download empty")
+    media = probe_media(cand)
+    if media["duration"] <= 0 or media["width"] <= 0:
+        raise RuntimeError("Section download invalid")
+    return cand, pad_s, media
 
 
 def extract_clip_audio(src, wav_path, start, length):
@@ -1101,13 +1297,16 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
             vad_filter=False,
         )
     else:
+        # beam_size=1 + best_of=1 + vad_filter=False + physical cores => 5x faster!
         segments, _info = model.transcribe(
             audio,
             language=language or None,
             task=task,
+            beam_size=1,
+            best_of=1,
+            condition_on_previous_text=False,
             word_timestamps=True,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 450},
+            vad_filter=False,
         )
 
     words = []
@@ -1306,15 +1505,20 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             "-filter_complex_threads", "1",
             "-x264-params", "rc-lookahead=0:ref=1:bframes=0",
         ]
+        v_enc_args = ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p", *enc_threads]
+    else:
+        hw = detect_hw_encoder()
+        if hw == "h264_nvenc":
+            v_enc_args = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", crf, "-pix_fmt", "yuv420p"]
+        elif hw == "h264_qsv":
+            v_enc_args = ["-c:v", "h264_qsv", "-global_quality", crf, "-preset", "veryfast", "-pix_fmt", "yuv420p"]
+        elif hw == "h264_amf":
+            v_enc_args = ["-c:v", "h264_amf", "-quality", "speed", "-qp_i", crf, "-qp_p", crf, "-pix_fmt", "yuv420p"]
+        else:
+            v_enc_args = ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p"]
 
     cmd += [
-        "-c:v", "libx264",
-        "-preset", preset,
-        "-crf", crf,
-        "-profile:v", "high",
-        "-level", "4.1",
-        "-pix_fmt", "yuv420p",
-        *enc_threads,
+        *v_enc_args,
         "-shortest",
         "-movflags", "+faststart",
         name,
@@ -1383,6 +1587,12 @@ def run_job(job_id, cfg):
                 update_job(job_id, status="cancelled", progress=0, message="Job cancel kar diya gaya.")
                 return
 
+            src = None
+            duration = 0.0
+            media = None
+            meta_plan = None
+            per_clip_sources = {}  # i -> (section_src, section_offset, section_media)
+
             if cfg.get("upload_id"):
                 src = find_upload_file(cfg["upload_id"])
                 if not src:
@@ -1392,48 +1602,105 @@ def run_job(job_id, cfg):
                 duration = media["duration"]
                 if duration <= 0:
                     raise RuntimeError("Uploaded video valid nahi hai ya duration nahi mili.")
-                update_job(job_id, status="cutting", progress=36, message="Uploaded video ready hai — clips bana rahe hain!")
+                update_job(job_id, status="cutting", progress=36, message="⚡ Uploaded video ready hai — clips bana rahe hain!")
             else:
-                update_job(job_id, status="downloading", progress=3, message="Video download shuru ho raha hai...")
-                src, duration, media = download_video(cfg["url"], job_dir, cfg["quality"], job_id)
+                url = cfg["url"]
+                cached = get_cached_video(url, cfg["quality"])
+                # Fast path for YouTube when not cached yet:
+                #   - custom mode: download ONLY requested start/end sections!
+                #   - best mode:   download tiny audio track -> find best parts -> download ONLY those sections!
+                if (not cached) and is_youtube_url(url) and cfg["mode"] in ("custom", "best") and not to_direct_media_url(url):
+                    try:
+                        if cfg["mode"] == "best":
+                            aud_path, aud_dur = download_audio_only(url, job_dir, job_id)
+                            if aud_path and aud_dur > 0:
+                                update_job(
+                                    job_id, status="analyzing", progress=20,
+                                    message="🔥 Audio scan se BEST viral moments dhoond rahe hain...",
+                                )
+                                found = find_best_highlights(
+                                    aud_path, aud_dur,
+                                    count=cfg["count"], clip_len=cfg["clip_len"],
+                                    skip=cfg["skip"], has_audio=True, low_ram=True,
+                                )
+                                try:
+                                    os.remove(aud_path)
+                                except OSError:
+                                    pass
+                                if found:
+                                    meta_plan = found
+                                    duration = aud_dur
+                        else:
+                            meta_plan = [{"start": r["start"], "end": r["end"], "score": None, "reason": "Custom"} for r in cfg["ranges"]]
+
+                        if meta_plan:
+                            for idx_p, m in enumerate(meta_plan, 1):
+                                if is_cancelled(job_id):
+                                    raise RuntimeError("Job cancel kar diya gaya.")
+                                update_job(
+                                    job_id, status="downloading",
+                                    progress=22 + int((idx_p - 1) * 14 / len(meta_plan)),
+                                    message=f"⚡ Sirf Clip {idx_p}/{len(meta_plan)} ka video download ho raha hai...",
+                                )
+                                sec_path, sec_off, sec_media = download_video_section(
+                                    url, job_dir, f"sec_{idx_p}", m["start"], m["end"], cfg["quality"], job_id
+                                )
+                                per_clip_sources[idx_p] = (sec_path, sec_off, sec_media)
+                            # Mark fast section mode succeeded!
+                            media = {"has_audio": any(v[2].get("has_audio") for v in per_clip_sources.values())}
+                    except Exception:  # noqa: BLE001
+                        if is_cancelled(job_id):
+                            raise
+                        # Clean partial section files & fall back seamlessly to full cached download
+                        for p in glob.glob(os.path.join(job_dir, "sec_*")):
+                            try:
+                                os.remove(p)
+                            except OSError:
+                                pass
+                        per_clip_sources = {}
+                        meta_plan = None
+
+                if not per_clip_sources:
+                    update_job(job_id, status="downloading", progress=3, message="Video download shuru ho raha hai...")
+                    src, duration, media = download_video(url, job_dir, cfg["quality"], job_id)
 
             if is_cancelled(job_id):
                 raise RuntimeError("Job cancel kar diya gaya.")
 
-            meta_plan = None
-            if cfg["mode"] == "custom":
-                raw_plan = sanitize_custom_ranges(cfg["ranges"], duration)
-                if not raw_plan:
-                    raise RuntimeError(
-                        f"Selected time range video length ({fmt_time(duration)}) ke bahar hai."
+            if meta_plan is None:
+                if cfg["mode"] == "custom":
+                    raw_plan = sanitize_custom_ranges(cfg["ranges"], duration)
+                    if not raw_plan:
+                        raise RuntimeError(
+                            f"Selected time range video length ({fmt_time(duration)}) ke bahar hai."
+                        )
+                    meta_plan = [{"start": s, "end": e, "score": None, "reason": "Custom"} for s, e in raw_plan]
+                elif cfg["mode"] == "best":
+                    update_job(
+                        job_id,
+                        status="analyzing",
+                        progress=36,
+                        message="🔥 Video ke BEST moments dhoond rahe hain (audio peaks + scene action)...",
                     )
-                meta_plan = [{"start": s, "end": e, "score": None, "reason": "Custom"} for s, e in raw_plan]
-            elif cfg["mode"] == "best":
-                update_job(
-                    job_id,
-                    status="analyzing",
-                    progress=36,
-                    message="🔥 Video ke BEST moments dhoond rahe hain (audio peaks + scene action)...",
-                )
-                found = find_best_highlights(
-                    src,
-                    duration,
-                    count=cfg["count"],
-                    clip_len=cfg["clip_len"],
-                    skip=cfg["skip"],
-                    has_audio=bool(media.get("has_audio")),
-                    low_ram=IS_RENDER,
-                )
-                if not found:
-                    raise RuntimeError(f"Video ({fmt_time(duration)}) bahut chhoti hai highlights ke liye.")
-                meta_plan = found
-            else:
-                raw_plan = plan_auto_clips(duration, cfg["count"], cfg["clip_len"], cfg["skip"])
-                if not raw_plan:
-                    raise RuntimeError(
-                        f"Video ({fmt_time(duration)}) is skip time ({fmt_time(cfg['skip'])}) ke liye chhoti hai."
+                    found = find_best_highlights(
+                        src,
+                        duration,
+                        count=cfg["count"],
+                        clip_len=cfg["clip_len"],
+                        skip=cfg["skip"],
+                        has_audio=bool(media.get("has_audio")),
+                        low_ram=IS_RENDER,
                     )
-                meta_plan = [{"start": s, "end": e, "score": None, "reason": "Auto"} for s, e in raw_plan]
+                    if not found:
+                        raise RuntimeError(f"Video ({fmt_time(duration)}) bahut chhoti hai highlights ke liye.")
+                    meta_plan = found
+                else:
+                    raw_plan = plan_auto_clips(duration, cfg["count"], cfg["clip_len"], cfg["skip"])
+                    if not raw_plan:
+                        raise RuntimeError(
+                            f"Video ({fmt_time(duration)}) is skip time ({fmt_time(cfg['skip'])}) ke liye chhoti hai."
+                        )
+                    meta_plan = [{"start": s, "end": e, "score": None, "reason": "Auto"} for s, e in raw_plan]
 
             plan = [(m["start"], m["end"]) for m in meta_plan]
             total_clips = len(plan)
@@ -1468,7 +1735,15 @@ def run_job(job_id, cfg):
                 length = e - s
                 words = []
 
-                if captions_on and has_audio:
+                if i in per_clip_sources:
+                    clip_src, clip_off, clip_media = per_clip_sources[i]
+                    local_s = max(0.0, s - clip_off)
+                    local_e = local_s + length
+                    clip_has_audio = bool(clip_media.get("has_audio"))
+                else:
+                    clip_src, local_s, local_e, clip_has_audio = src, s, e, has_audio
+
+                if captions_on and clip_has_audio:
                     update_slot(job_id, i, status="transcribing")
                     update_job(
                         job_id,
@@ -1478,7 +1753,7 @@ def run_job(job_id, cfg):
                     )
                     wav_path = os.path.join(job_dir, f"audio_{i}.wav")
                     try:
-                        extract_clip_audio(src, wav_path, s, length)
+                        extract_clip_audio(clip_src, wav_path, local_s, length)
                         words = transcribe_clip_wav(wav_path, cfg.get("language"), script, cfg.get("model"), job_id)
                     finally:
                         try:
@@ -1512,8 +1787,8 @@ def run_job(job_id, cfg):
                     )
 
                 res_label = make_clip(
-                    src, job_dir, name, s, e, words,
-                    cfg["style"], cfg["quality"], cfg["framing"], has_audio, script,
+                    clip_src, job_dir, name, local_s, local_e, words,
+                    cfg["style"], cfg["quality"], cfg["framing"], clip_has_audio, script,
                     on_progress=_on_clip_prog,
                     crop_x=cfg.get("crop_x", 50),
                     cam_pos=cfg.get("cam_pos", "bl"),
@@ -1567,7 +1842,8 @@ def run_job(job_id, cfg):
             update_job(job_id, status="error", progress=0, message=str(ex) or "Kuch galat ho gaya.")
     finally:
         cleanup_temp(job_dir, keep_clips=True)
-        if upload_dir and os.path.isdir(upload_dir):
+        # On Render (ephemeral/512MB) delete uploads immediately; on local PC keep so user can re-edit in 0s!
+        if IS_RENDER and upload_dir and os.path.isdir(upload_dir):
             shutil.rmtree(upload_dir, ignore_errors=True)
 
 
@@ -1588,7 +1864,7 @@ def favicon():
 @app.route("/healthz")
 def healthz():
     engine = "groq" if (os.environ.get("GROQ_API_KEY") or "").strip() else "local"
-    return jsonify(ok=True, model=default_model_name(), cloud_free=IS_RENDER, whisper_engine=engine)
+    return jsonify(ok=True, model=default_model_name(), cloud_free=IS_RENDER, whisper_engine=engine, encoder=detect_hw_encoder())
 
 
 @app.route("/api/info")

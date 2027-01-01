@@ -1129,7 +1129,7 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     return words
 
 
-def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38):
+def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="top", cam_ratio=50, split_style="lr"):
     length = max(0.5, end - start)
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
@@ -1179,23 +1179,80 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             fc += "[vout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]"]
     elif framing == "split":
-        # Viral Gaming Streamer Split: customizable Game + Facecam (Streamer TOP or BOTTOM)
-        cam_frac = clamp(float(cam_ratio or 38), 28.0, 50.0) / 100.0
-        cam_h = int((out_h * cam_frac) // 2) * 2
-        game_h = out_h - cam_h
-        # Generous facecam crop box (30% width x 36% height) from selected corner
+        # Viral 2-Part Split layouts (1080x1920 or 720x1280):
+        #   - "lr"       : Left 50% / Right 50% stacked Top + Bottom (clean 2-part podcast/reaction clip!)
+        #   - "full_cam" : ENTIRE uncropped 16:9 video in one part + Facecam corner in the other part
+        #   - "corner"   : Zoomed gameplay + Facecam corner
+        cam_frac = clamp(float(cam_ratio or 50), 28.0, 55.0) / 100.0
+        part1_h = int((out_h * cam_frac) // 2) * 2
+        part2_h = out_h - part1_h
+        # Keep top panel height = part1_h when streamer is top, else game takes part2_h
+        if cam_layout == "top":
+            cam_h, game_h = part1_h, part2_h
+        else:
+            cam_h, game_h = part1_h, part2_h
+
         cx = "0" if cam_pos in ("bl", "tl") else "iw-ow"
         cy = "ih-oh" if cam_pos in ("bl", "br") else "0"
-        stack_order = "[c2][g2]vstack=inputs=2,setsar=1" if cam_layout == "top" else "[g2][c2]vstack=inputs=2,setsar=1"
-        fc = (
-            f"[0:v:0]split=2[g][c];"
-            f"[g]scale={out_w}:{game_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-            f"crop={out_w}:{game_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2[g2];"
-            f"[c]crop='trunc(iw*0.30/2)*2':'trunc(ih*0.36/2)*2':{cx}:{cy},"
-            f"scale={out_w}:{cam_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-            f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2[c2];"
-            f"{stack_order}"
-        )
+        blur_rad = "14:3" if IS_RENDER else "22:5"
+
+        if split_style == "lr":
+            # Split source cleanly down the middle (Left half & Right half)
+            left_h, right_h = (cam_h, game_h) if cam_layout == "top" else (game_h, cam_h)
+            left_f = (
+                f"[g]crop='trunc(iw/2/2)*2':ih:0:0,"
+                f"scale={out_w}:{left_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{left_h}:(iw-ow)/2:(ih-oh)/2[pL];"
+            )
+            right_f = (
+                f"[c]crop='trunc(iw/2/2)*2':ih:'trunc(iw/2/2)*2':0,"
+                f"scale={out_w}:{right_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{right_h}:(iw-ow)/2:(ih-oh)/2[pR];"
+            )
+            stack_in = "[pL][pR]" if cam_layout == "top" else "[pR][pL]"
+            seam_y = left_h if cam_layout == "top" else right_h
+            fc = (
+                f"[0:v:0]split=2[g][c];"
+                f"{left_f}{right_f}"
+                f"{stack_in}vstack=inputs=2,"
+                f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
+            )
+        elif split_style == "full_cam":
+            # One part = FULL uncropped 16:9 video (zero side cutting!), other part = zoomed facecam
+            cam_part = (
+                f"[c]crop='trunc(iw*0.32/2)*2':'trunc(ih*0.38/2)*2':{cx}:{cy},"
+                f"scale={out_w}:{cam_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2[c2];"
+            )
+            full_part = (
+                f"[g]split=2[gbg][gfg];"
+                f"[gbg]scale={out_w}:{game_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{game_h},boxblur={blur_rad},eq=brightness=-0.15[gbg2];"
+                f"[gfg]scale={out_w}:{game_h}:force_original_aspect_ratio=decrease:flags={scale_flag}[gfg2];"
+                f"[gbg2][gfg2]overlay=(W-w)/2:(H-h)/2[g2];"
+            )
+            stack_in = "[c2][g2]" if cam_layout == "top" else "[g2][c2]"
+            seam_y = cam_h if cam_layout == "top" else game_h
+            fc = (
+                f"[0:v:0]split=2[g][c];"
+                f"{full_part}{cam_part}"
+                f"{stack_in}vstack=inputs=2,"
+                f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
+            )
+        else:
+            # Classic corner zoom gameplay + facecam
+            stack_in = "[c2][g2]" if cam_layout == "top" else "[g2][c2]"
+            seam_y = cam_h if cam_layout == "top" else game_h
+            fc = (
+                f"[0:v:0]split=2[g][c];"
+                f"[g]scale={out_w}:{game_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{game_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2[g2];"
+                f"[c]crop='trunc(iw*0.30/2)*2':'trunc(ih*0.36/2)*2':{cx}:{cy},"
+                f"scale={out_w}:{cam_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2[c2];"
+                f"{stack_in}vstack=inputs=2,"
+                f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
+            )
         if has_subs:
             fc += f",{sub_filter}[vout]"
         else:
@@ -1444,8 +1501,9 @@ def run_job(job_id, cfg):
                     on_progress=_on_clip_prog,
                     crop_x=cfg.get("crop_x", 50),
                     cam_pos=cfg.get("cam_pos", "bl"),
-                    cam_layout=cfg.get("cam_layout", "bottom"),
-                    cam_ratio=cfg.get("cam_ratio", 38),
+                    cam_layout=cfg.get("cam_layout", "top"),
+                    cam_ratio=cfg.get("cam_ratio", 50),
+                    split_style=cfg.get("split_style", "lr"),
                 )
 
                 out_path = os.path.join(job_dir, name)
@@ -1667,14 +1725,18 @@ def create_job():
     if cam_pos not in ("bl", "br", "tl", "tr"):
         cam_pos = "bl"
 
-    cam_layout = (data.get("cam_layout") or "bottom").strip().lower()
+    cam_layout = (data.get("cam_layout") or "top").strip().lower()
     if cam_layout not in ("bottom", "top"):
-        cam_layout = "bottom"
+        cam_layout = "top"
+
+    split_style = (data.get("split_style") or "lr").strip().lower()
+    if split_style not in ("lr", "full_cam", "corner"):
+        split_style = "lr"
 
     try:
-        cam_ratio = int(clamp(float(data.get("cam_ratio", 38)), 28.0, 50.0))
+        cam_ratio = int(clamp(float(data.get("cam_ratio", 50)), 28.0, 55.0))
     except (TypeError, ValueError):
-        cam_ratio = 38
+        cam_ratio = 50
 
     script = (data.get("script") or "hinglish").strip().lower()
     if script not in ("hinglish", "hindi", "english"):
@@ -1699,6 +1761,7 @@ def create_job():
         "cam_pos": cam_pos,
         "cam_layout": cam_layout,
         "cam_ratio": cam_ratio,
+        "split_style": split_style,
         "script": script,
         "model": model_name,
         "language": (data.get("language") or "").strip() or None,

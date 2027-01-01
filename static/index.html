@@ -462,7 +462,7 @@
       <label>Screen Layout (Streamer / Game)</label>
       <div class="chips scroll-strip" id="framingChips">
         <button class="chip active" type="button" data-f="crop">Full Crop</button>
-        <button class="chip" type="button" data-f="split">🎮 Streamer Split</button>
+        <button class="chip" type="button" data-f="split">🎬 2-Part Split</button>
         <button class="chip" type="button" data-f="blur">Full View (Blur BG)</button>
       </div>
       <div id="cropFocusBox" style="margin-top:8px">
@@ -479,23 +479,31 @@
         </div>
       </div>
       <div id="camPosBox" style="display:none;margin-top:8px">
-        <span class="muted" style="display:block;margin-bottom:4px">Clip mein Streamer kahan rakhein?</span>
+        <span class="muted" style="display:block;margin-bottom:4px">2-Part Split Style</span>
+        <div class="chips scroll-strip" id="splitStyleChips" style="margin-bottom:8px">
+          <button class="chip active" type="button" data-ss="lr">Left | Right (50/50)</button>
+          <button class="chip" type="button" data-ss="full_cam">Full Video + Facecam</button>
+          <button class="chip" type="button" data-ss="corner">Zoom Game + Cam</button>
+        </div>
+        <span class="muted" style="display:block;margin-bottom:4px">Clip mein Streamer / Top Part</span>
         <div class="chips scroll-strip" id="camLayoutChips" style="margin-bottom:8px">
-          <button class="chip" type="button" data-lay="top">⬆ Streamer Top</button>
-          <button class="chip active" type="button" data-lay="bottom">⬇ Streamer Bottom</button>
+          <button class="chip active" type="button" data-lay="top">⬆ Upar (Top)</button>
+          <button class="chip" type="button" data-lay="bottom">⬇ Neeche (Bottom)</button>
         </div>
-        <span class="muted" style="display:block;margin-bottom:4px">Facecam kahan hai original video mein?</span>
-        <div class="chips scroll-strip" id="camPosChips" style="margin-bottom:8px">
-          <button class="chip active" type="button" data-cam="bl">Bottom Left</button>
-          <button class="chip" type="button" data-cam="br">Bottom Right</button>
-          <button class="chip" type="button" data-cam="tl">Top Left</button>
-          <button class="chip" type="button" data-cam="tr">Top Right</button>
+        <div id="camCornerWrap" style="display:none;margin-bottom:8px">
+          <span class="muted" style="display:block;margin-bottom:4px">Facecam corner (original video)</span>
+          <div class="chips scroll-strip" id="camPosChips">
+            <button class="chip active" type="button" data-cam="bl">Bottom Left</button>
+            <button class="chip" type="button" data-cam="br">Bottom Right</button>
+            <button class="chip" type="button" data-cam="tl">Top Left</button>
+            <button class="chip" type="button" data-cam="tr">Top Right</button>
+          </div>
         </div>
-        <span class="muted" style="display:block;margin-bottom:4px">Facecam Size</span>
+        <span class="muted" style="display:block;margin-bottom:4px">Split Ratio (2 Parts)</span>
         <div class="chips scroll-strip" id="camRatioChips">
-          <button class="chip" type="button" data-rat="32">Compact (32%)</button>
-          <button class="chip active" type="button" data-rat="38">Normal (38%)</button>
-          <button class="chip" type="button" data-rat="45">Big (45%)</button>
+          <button class="chip active" type="button" data-rat="50">50 / 50 (Equal)</button>
+          <button class="chip" type="button" data-rat="40">40 / 60</button>
+          <button class="chip" type="button" data-rat="35">35 / 65</button>
         </div>
       </div>
 
@@ -746,9 +754,10 @@
   let clipMode = "best";
   let framingMode = "crop";
   let cropX = 50;
+  let splitStyle = "lr";
   let camPos = "bl";
-  let camLayout = "bottom";
-  let camRatio = 38;
+  let camLayout = "top";
+  let camRatio = 50;
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -1088,6 +1097,15 @@
   $("cropX").oninput = e => setCropX(e.target.value);
   $("focusChips").querySelectorAll(".chip").forEach(b => b.onclick = () => setCropX(b.dataset.x));
 
+  $("splitStyleChips").querySelectorAll(".chip").forEach(b => {
+    b.onclick = () => {
+      $("splitStyleChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      splitStyle = b.dataset.ss;
+      $("camCornerWrap").style.display = splitStyle === "lr" ? "none" : "block";
+    };
+  });
+
   $("camPosChips").querySelectorAll(".chip").forEach(b => {
     b.onclick = () => {
       $("camPosChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
@@ -1216,6 +1234,7 @@
       cam_pos: camPos,
       cam_layout: camLayout,
       cam_ratio: camRatio,
+      split_style: splitStyle,
       script: $("script").value,
       language: $("lang").value,
       model: $("model").value,

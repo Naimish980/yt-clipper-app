@@ -511,18 +511,22 @@
             <button class="chip" type="button" data-cam="tr">Top Right</button>
           </div>
           <div class="flex-row" style="margin-bottom:6px">
-            <span class="muted" style="white-space:nowrap;min-width:94px">Cam Width: <b id="camWVal">26%</b></span>
-            <input type="range" id="camW" min="16" max="45" value="26">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Cam Width: <b id="camWVal">36%</b></span>
+            <input type="range" id="camW" min="16" max="50" value="36">
+          </div>
+          <div class="flex-row" style="margin-bottom:6px">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Cam Height: <b id="camHVal">40%</b></span>
+            <input type="range" id="camH" min="22" max="60" value="40">
           </div>
           <div class="flex-row">
-            <span class="muted" style="white-space:nowrap;min-width:94px">Cam Height: <b id="camHVal">38%</b></span>
-            <input type="range" id="camH" min="22" max="60" value="38">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Face Shift: <b id="camXVal">0%</b></span>
+            <input type="range" id="camX" min="0" max="25" value="0">
           </div>
         </div>
         <span class="muted" style="display:block;margin-bottom:4px">Split Ratio (Cam Size)</span>
         <div class="chips scroll-strip" id="camRatioChips">
-          <button class="chip" type="button" data-rat="35">35% Cam / 65% Game</button>
-          <button class="chip active" type="button" data-rat="40">40% Cam / 60% Game</button>
+          <button class="chip active" type="button" data-rat="38">38% Cam / 62% Game</button>
+          <button class="chip" type="button" data-rat="45">45% / 55%</button>
           <button class="chip" type="button" data-rat="50">50 / 50</button>
         </div>
       </div>
@@ -782,9 +786,10 @@
   let splitStyle = "full_cam";
   let camPos = "bl";
   let camLayout = "bottom";
-  let camRatio = 40;
-  let camW = 26;
-  let camH = 38;
+  let camRatio = 38;
+  let camW = 36;
+  let camH = 40;
+  let camXOff = 0;
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -1168,13 +1173,18 @@
   });
 
   $("camW").oninput = e => {
-    camW = Math.max(16, Math.min(45, Math.round(Number(e.target.value) || 25)));
+    camW = Math.max(16, Math.min(50, Math.round(Number(e.target.value) || 36)));
     $("camWVal").textContent = camW + "%";
   };
 
   $("camH").oninput = e => {
-    camH = Math.max(22, Math.min(60, Math.round(Number(e.target.value) || 36)));
+    camH = Math.max(22, Math.min(60, Math.round(Number(e.target.value) || 40)));
     $("camHVal").textContent = camH + "%";
+  };
+
+  $("camX").oninput = e => {
+    camXOff = Math.max(0, Math.min(25, Math.round(Number(e.target.value) || 0)));
+    $("camXVal").textContent = camXOff + "%";
   };
 
   $("camRatioChips").querySelectorAll(".chip").forEach(b => {
@@ -1293,6 +1303,7 @@
       split_style: splitStyle,
       cam_w_pct: camW,
       cam_h_pct: camH,
+      cam_x_off: camXOff,
       script: $("script").value,
       language: $("lang").value,
       model: $("model").value,

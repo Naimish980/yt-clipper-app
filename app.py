@@ -9,6 +9,7 @@ YT Clipper - High-quality 9:16 Shorts generator with:
 import gc
 import glob
 import hashlib
+import io
 import ipaddress
 import json
 import os
@@ -23,6 +24,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
+import zipfile
 
 import numpy as np
 
@@ -601,7 +603,28 @@ def resolve_combo(style):
     return c["base"], c["accent"], c.get("palette")
 
 
-def build_ass(chunks, style, clip_length, script="hinglish"):
+# Hinglish / English keyword -> subtle viral emoji boost
+EMOJI_MAP = {
+    "aag": "🔥", "fire": "🔥", "op": "🔥", "mast": "🔥", "lit": "🔥", "khatarnak": "⚠️",
+    "paisa": "💰", "paise": "💰", "money": "💰", "crore": "💰", "lakh": "💰", "rich": "💸",
+    "hasna": "😂", "haha": "😂", "lol": "😂", "funny": "😂", "comedy": "😂", "joke": "😂",
+    "maar": "💥", "boom": "💥", "blast": "💥", "fight": "👊", "kill": "💀", "dead": "💀",
+    "gaadi": "🚗", "car": "🚗", "truck": "🚛", "bike": "🏍️",
+    "pyaar": "❤️", "love": "❤️", "dil": "❤️",
+    "win": "🏆", "jeeta": "🏆", "winner": "🏆", "champion": "🏆", "boss": "👑", "king": "👑",
+    "omg": "😱", "wtf": "😱", "shock": "😱", "shocking": "😱", "wait": "⏳", "ruko": "✋", "roko": "✋", "stop": "✋",
+    "bhaag": "🏃", "run": "🏃", "game": "🎮", "gaming": "🎮", "bhai": "💪", "bro": "💪",
+    "subscribe": "🔔", "like": "👍", "share": "📤", "secret": "🤫", "warning": "⚠️",
+}
+
+
+def add_keyword_emoji(text):
+    clean = re.sub(r"[^a-zA-Z0-9]", "", (text or "").lower())
+    em = EMOJI_MAP.get(clean)
+    return f"{text} {em}" if em else text
+
+
+def build_ass(chunks, style, clip_length, script="hinglish", hook_title=""):
     """
     Renders pure-transparent (NO background box) ASS captions with 6 real
     animation presets + multi-colour active-word highlighting:
@@ -631,6 +654,7 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
     pos = (style.get("pos") or "bottom").strip().lower()
     upper = bool(style.get("upper", False))
     highlight_on = bool(style.get("highlight", True))
+    auto_emoji = bool(style.get("auto_emoji", False))
 
     # Strictly ZERO background box (BorderStyle=1)
     border_style = 1
@@ -670,6 +694,20 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
     )
 
     lines = []
+    # Optional viral Hook Title banner at top for the first 3.5s (no background box!)
+    hk = clean_ass_text(hook_title or style.get("hook_title") or "")
+    if hk:
+        hk_end = min(clip_length, 3.6)
+        hk_col = hex_to_ass_bgr(accent_hex)
+        hk_txt = hk.upper() if upper else hk
+        lines.append(
+            f"Dialogue: 1,0:00:00.00,{ass_time(hk_end)},Default,,0,0,0,,"
+            f"{{\\an8\\pos(540,145)\\fs{int(clamp(base_size_px * 2.7, 54, 108))}"
+            f"\\c{hk_col}\\3c&H000000&\\bord6\\fad(120,250)"
+            f"\\fscx85\\fscy85\\t(0,120,\\fscx108\\fscy108)\\t(120,220,\\fscx100\\fscy100)}}"
+            f"{hk_txt}"
+        )
+
     prev_end = 0.0
     word_counter = 0
 
@@ -714,6 +752,8 @@ def build_ass(chunks, style, clip_length, script="hinglish"):
         texts = [clean_ass_text(w["text"]) for w in chunk]
         if upper:
             texts = [t.upper() for t in texts]
+        if auto_emoji:
+            texts = [add_keyword_emoji(t) for t in texts]
         if not any(texts):
             continue
 
@@ -1328,7 +1368,7 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     return words
 
 
-def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38, split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10):
+def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38, split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10, audio_boost=True, hook_title=""):
     length = max(0.5, end - start)
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
@@ -1337,10 +1377,11 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
     chunks = chunk_words(words, max_words=max_words)
     ass_name = f"captions_{os.path.splitext(name)[0]}.ass"
     ass_path = os.path.join(job_dir, ass_name)
-    has_subs = bool(chunks)
+    hk_clean = (hook_title or style.get("hook_title") or "").strip()
+    has_subs = bool(chunks) or bool(hk_clean)
     if has_subs:
         with open(ass_path, "w", encoding="utf-8-sig") as f:
-            f.write(build_ass(chunks, style, length, script=script))
+            f.write(build_ass(chunks, style, length, script=script, hook_title=hk_clean))
 
     # On Render Free Tier (0.1 vCPU / 512MB RAM), optimize speed & RAM heavily
     if IS_RENDER and quality_key in ("balanced", "fast"):
@@ -1484,9 +1525,16 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         cmd += ["-map", "0:v:0", "-vf", vf]
 
     if has_audio:
+        # Clean audio sync at 0.000s + optional YouTube Shorts loudness boost (-14 LUFS) & smooth fade
+        af_parts = ["aresample=async=1:first_pts=0"]
+        if audio_boost and not IS_RENDER:
+            af_parts.append("loudnorm=I=-14:TP=-1.5:LRA=11")
+        if length >= 1.2:
+            af_parts.append("afade=t=in:st=0:d=0.22")
+            af_parts.append(f"afade=t=out:st={max(0.1, length - 0.28):.2f}:d=0.25")
         cmd += [
             "-map", "0:a:0",
-            "-af", "aresample=async=1:first_pts=0",
+            "-af", ",".join(af_parts),
             "-c:a", "aac", "-b:a", ("128k" if IS_RENDER else q["audio_br"]), "-ar", "48000", "-ac", "2",
         ]
     else:
@@ -1798,7 +1846,42 @@ def run_job(job_id, cfg):
                     cam_w_pct=cfg.get("cam_w_pct", 28),
                     cam_h_pct=cfg.get("cam_h_pct", 40),
                     cam_x_off=cfg.get("cam_x_off", 10),
+                    audio_boost=bool(cfg.get("audio_boost", True)),
+                    hook_title=cfg.get("hook_title", ""),
                 )
+
+                # Save per-clip metadata so user can edit captions & re-render in ~4s!
+                meta_file = os.path.join(job_dir, f"meta_{i}.json")
+                try:
+                    with open(meta_file, "w", encoding="utf-8") as mf:
+                        json.dump({
+                            "index": i,
+                            "name": name,
+                            "start": s,
+                            "end": e,
+                            "local_s": local_s,
+                            "local_e": local_e,
+                            "clip_has_audio": clip_has_audio,
+                            "words": words,
+                            "style": cfg["style"],
+                            "quality": cfg["quality"],
+                            "framing": cfg["framing"],
+                            "script": script,
+                            "crop_x": cfg.get("crop_x", 50),
+                            "cam_pos": cfg.get("cam_pos", "bl"),
+                            "cam_layout": cfg.get("cam_layout", "bottom"),
+                            "cam_ratio": cfg.get("cam_ratio", 38),
+                            "split_style": cfg.get("split_style", "full_cam"),
+                            "cam_w_pct": cfg.get("cam_w_pct", 28),
+                            "cam_h_pct": cfg.get("cam_h_pct", 40),
+                            "cam_x_off": cfg.get("cam_x_off", 10),
+                            "audio_boost": bool(cfg.get("audio_boost", True)),
+                            "hook_title": cfg.get("hook_title", ""),
+                            "url": cfg.get("url") or "",
+                            "upload_id": cfg.get("upload_id") or "",
+                        }, mf, ensure_ascii=False)
+                except OSError:
+                    pass
 
                 out_path = os.path.join(job_dir, name)
                 out_meta = probe_media(out_path)
@@ -1816,6 +1899,8 @@ def run_job(job_id, cfg):
                     "has_audio": bool(out_meta.get("has_audio")),
                     "score": meta_plan[i - 1].get("score"),
                     "reason": meta_plan[i - 1].get("reason") or "",
+                    "text": " ".join(w["text"] for w in words).strip(),
+                    "can_edit": not IS_RENDER and bool(cfg.get("upload_id") or get_cached_video(cfg.get("url") or "", cfg["quality"])),
                     "url": f"/outputs/{job_id}/{name}",
                 }
 
@@ -2077,6 +2162,8 @@ def create_job():
         "cam_w_pct": cam_w_pct,
         "cam_h_pct": cam_h_pct,
         "cam_x_off": cam_x_off,
+        "audio_boost": bool(data.get("audio_boost", True)),
+        "hook_title": (data.get("hook_title") or "").strip()[:80],
         "script": script,
         "model": model_name,
         "language": (data.get("language") or "").strip() or None,
@@ -2143,6 +2230,158 @@ def job_status(job_id):
         if not job:
             return jsonify(error="Job nahi mila"), 404
         return jsonify({k: v for k, v in job.items() if k not in ("cancel_requested", "created_at")})
+
+
+@app.route("/api/snapshot", methods=["POST"])
+def grab_snapshot():
+    """Returns a single JPEG frame from uploaded/cached video so user can preview exact crop boxes."""
+    import base64
+    data = request.get_json(force=True, silent=True) or {}
+    upload_id = (data.get("upload_id") or "").strip()
+    url = (data.get("url") or "").strip()
+    quality = (data.get("quality") or "high").strip().lower()
+    src = find_upload_file(upload_id) if upload_id else get_cached_video(url, quality)
+    if not src:
+        return jsonify(error="Real frame preview ke liye pehle video upload karo (ya ek baar clip banao)"), 400
+    media = probe_media(src)
+    dur = media["duration"]
+    if dur <= 0:
+        return jsonify(error="Video duration read nahi hui"), 400
+    ts = data.get("at")
+    if ts is None or str(ts).strip() == "":
+        sec = min(max(1.0, dur * 0.15), max(0.5, dur - 1.0))
+    else:
+        parsed = parse_time_sec(ts)
+        sec = clamp(parsed if parsed is not None else 2.0, 0.0, max(0.1, dur - 0.5))
+
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-ss", f"{sec:.2f}",
+        "-i", src,
+        "-frames:v", "1",
+        "-vf", "scale=640:-2",
+        "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5",
+        "pipe:1",
+    ]
+    res = subprocess.run(cmd, capture_output=True, timeout=15, check=False)
+    if res.returncode != 0 or not res.stdout:
+        return jsonify(error="Frame extract nahi ho paya"), 500
+    b64 = base64.b64encode(res.stdout).decode("ascii")
+    return jsonify(image=f"data:image/jpeg;base64,{b64}", width=media["width"], height=media["height"], at=round(sec, 1), duration=round(dur, 1))
+
+
+@app.route("/api/jobs/<job_id>/rerender/<int:idx>", methods=["POST"])
+def rerender_clip(job_id, idx):
+    """Quickly re-renders one clip with user-edited caption text (uses cached source, ~4s!)."""
+    if not JOB_ID_RE.match(job_id) or idx < 1 or idx > 20:
+        return jsonify(error="Invalid request"), 400
+    job_dir = os.path.join(OUT_DIR, job_id)
+    meta_file = os.path.join(job_dir, f"meta_{idx}.json")
+    if not os.path.isfile(meta_file):
+        return jsonify(error="Clip metadata nahi mili (purani clip ya cloud restart)"), 404
+    with open(meta_file, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+
+    data = request.get_json(force=True, silent=True) or {}
+    new_text = (data.get("text") or "").strip()
+    if not new_text:
+        return jsonify(error="Caption text khaali nahi ho sakta"), 400
+
+    src = find_upload_file(meta.get("upload_id")) if meta.get("upload_id") else get_cached_video(meta.get("url") or "", meta.get("quality") or "high")
+    if not src:
+        return jsonify(error="Source video cache mein nahi hai. Nayi job banao."), 400
+
+    # Distribute edited words smoothly across the original spoken time span
+    old_words = meta.get("words") or []
+    t_start = old_words[0]["start"] if old_words else 0.1
+    t_end = old_words[-1]["end"] if old_words else max(1.0, float(meta["end"]) - float(meta["start"]) - 0.2)
+    toks = [t for t in new_text.split() if t.strip()]
+    step = max(0.08, (t_end - t_start) / max(1, len(toks)))
+    new_words = [
+        {"start": round(t_start + k * step, 3), "end": round(min(t_end + 0.3, t_start + (k + 1) * step), 3), "text": tok}
+        for k, tok in enumerate(toks)
+    ]
+
+    with PIPE_LOCK:
+        make_clip(
+            src, job_dir, meta["name"], meta["local_s"], meta["local_e"], new_words,
+            meta["style"], meta["quality"], meta["framing"], bool(meta.get("clip_has_audio")), meta["script"],
+            crop_x=meta.get("crop_x", 50), cam_pos=meta.get("cam_pos", "bl"),
+            cam_layout=meta.get("cam_layout", "bottom"), cam_ratio=meta.get("cam_ratio", 38),
+            split_style=meta.get("split_style", "full_cam"), cam_w_pct=meta.get("cam_w_pct", 28),
+            cam_h_pct=meta.get("cam_h_pct", 40), cam_x_off=meta.get("cam_x_off", 10),
+            audio_boost=bool(meta.get("audio_boost", True)),
+            hook_title=meta.get("hook_title", ""),
+        )
+    meta["words"] = new_words
+    with open(meta_file, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    bust = int(time.time())
+    out_path = os.path.join(job_dir, meta["name"])
+    return jsonify(
+        ok=True,
+        url=f"/outputs/{job_id}/{meta['name']}?v={bust}",
+        text=" ".join(toks),
+        size_mb=round(os.path.getsize(out_path) / (1024 * 1024), 1),
+    )
+
+
+@app.route("/api/jobs/<job_id>/zip")
+def download_job_zip(job_id):
+    """Bundles all clip_*.mp4 in a job folder into a single 1-click ZIP download (disk-backed, low RAM)."""
+    import tempfile
+    from flask import send_file
+    if not JOB_ID_RE.match(job_id):
+        return jsonify(error="Invalid job ID"), 400
+    job_dir = os.path.join(OUT_DIR, job_id)
+    if not os.path.isdir(job_dir):
+        return jsonify(error="Job folder nahi mila"), 404
+    clips = sorted(n for n in os.listdir(job_dir) if CLIP_NAME_RE.match(n))
+    if not clips:
+        return jsonify(error="Koi clip nahi mili"), 404
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp_path = tmp.name
+    tmp.close()
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_STORED) as zf:
+        for name in clips:
+            zf.write(os.path.join(job_dir, name), arcname=name)
+    resp = send_file(tmp_path, mimetype="application/zip", as_attachment=True, download_name=f"yt_clips_{job_id[:6]}.zip")
+    resp.call_on_close(lambda: os.path.exists(tmp_path) and os.remove(tmp_path))
+    return resp
+
+
+@app.route("/api/history")
+def clip_history():
+    """Returns up to 8 most recent finished job folders with playable clips."""
+    items = []
+    if not os.path.isdir(OUT_DIR):
+        return jsonify(jobs=[])
+    for name in os.listdir(OUT_DIR):
+        if not JOB_ID_RE.match(name):
+            continue
+        jdir = os.path.join(OUT_DIR, name)
+        if not os.path.isdir(jdir):
+            continue
+        clips = sorted(n for n in os.listdir(jdir) if CLIP_NAME_RE.match(n))
+        if not clips:
+            continue
+        mt = os.path.getmtime(jdir)
+        items.append((mt, {
+            "id": name,
+            "created": time.strftime("%d %b, %I:%M %p", time.localtime(mt)),
+            "count": len(clips),
+            "zip_url": f"/api/jobs/{name}/zip",
+            "clips": [
+                {
+                    "name": cn,
+                    "size_mb": round(os.path.getsize(os.path.join(jdir, cn)) / (1024 * 1024), 1),
+                    "url": f"/outputs/{name}/{cn}",
+                }
+                for cn in clips
+            ],
+        }))
+    items.sort(key=lambda x: x[0], reverse=True)
+    return jsonify(jobs=[x[1] for x in items[:8]])
 
 
 @app.route("/api/jobs/<job_id>/cancel", methods=["POST"])

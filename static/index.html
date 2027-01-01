@@ -479,12 +479,23 @@
         </div>
       </div>
       <div id="camPosBox" style="display:none;margin-top:8px">
-        <span class="muted" style="display:block;margin-bottom:4px">Streamer Facecam kahan hai?</span>
-        <div class="chips scroll-strip" id="camPosChips">
+        <span class="muted" style="display:block;margin-bottom:4px">Clip mein Streamer kahan rakhein?</span>
+        <div class="chips scroll-strip" id="camLayoutChips" style="margin-bottom:8px">
+          <button class="chip" type="button" data-lay="top">⬆ Streamer Top</button>
+          <button class="chip active" type="button" data-lay="bottom">⬇ Streamer Bottom</button>
+        </div>
+        <span class="muted" style="display:block;margin-bottom:4px">Facecam kahan hai original video mein?</span>
+        <div class="chips scroll-strip" id="camPosChips" style="margin-bottom:8px">
           <button class="chip active" type="button" data-cam="bl">Bottom Left</button>
           <button class="chip" type="button" data-cam="br">Bottom Right</button>
           <button class="chip" type="button" data-cam="tl">Top Left</button>
           <button class="chip" type="button" data-cam="tr">Top Right</button>
+        </div>
+        <span class="muted" style="display:block;margin-bottom:4px">Facecam Size</span>
+        <div class="chips scroll-strip" id="camRatioChips">
+          <button class="chip" type="button" data-rat="32">Compact (32%)</button>
+          <button class="chip active" type="button" data-rat="38">Normal (38%)</button>
+          <button class="chip" type="button" data-rat="45">Big (45%)</button>
         </div>
       </div>
 
@@ -736,6 +747,8 @@
   let framingMode = "crop";
   let cropX = 50;
   let camPos = "bl";
+  let camLayout = "bottom";
+  let camRatio = 38;
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -1083,6 +1096,22 @@
     };
   });
 
+  $("camLayoutChips").querySelectorAll(".chip").forEach(b => {
+    b.onclick = () => {
+      $("camLayoutChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      camLayout = b.dataset.lay;
+    };
+  });
+
+  $("camRatioChips").querySelectorAll(".chip").forEach(b => {
+    b.onclick = () => {
+      $("camRatioChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      camRatio = Number(b.dataset.rat);
+    };
+  });
+
   // ---- font / anim / combo / advanced bindings ----
   $("fontGrid").querySelectorAll(".font-btn").forEach(btn => {
     btn.onclick = () => {
@@ -1185,6 +1214,8 @@
       framing: framingMode,
       crop_x: cropX,
       cam_pos: camPos,
+      cam_layout: camLayout,
+      cam_ratio: camRatio,
       script: $("script").value,
       language: $("lang").value,
       model: $("model").value,

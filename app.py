@@ -1129,7 +1129,7 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     return words
 
 
-def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl"):
+def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38):
     length = max(0.5, end - start)
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
@@ -1179,12 +1179,14 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             fc += "[vout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]"]
     elif framing == "split":
-        # Viral Gaming Streamer Split: top 62% gameplay + bottom 38% zoomed facecam corner
-        game_h = int((out_h * 0.62) // 2) * 2
-        cam_h = out_h - game_h
+        # Viral Gaming Streamer Split: customizable Game + Facecam (Streamer TOP or BOTTOM)
+        cam_frac = clamp(float(cam_ratio or 38), 28.0, 50.0) / 100.0
+        cam_h = int((out_h * cam_frac) // 2) * 2
+        game_h = out_h - cam_h
         # Generous facecam crop box (30% width x 36% height) from selected corner
         cx = "0" if cam_pos in ("bl", "tl") else "iw-ow"
         cy = "ih-oh" if cam_pos in ("bl", "br") else "0"
+        stack_order = "[c2][g2]vstack=inputs=2,setsar=1" if cam_layout == "top" else "[g2][c2]vstack=inputs=2,setsar=1"
         fc = (
             f"[0:v:0]split=2[g][c];"
             f"[g]scale={out_w}:{game_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
@@ -1192,7 +1194,7 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             f"[c]crop='trunc(iw*0.30/2)*2':'trunc(ih*0.36/2)*2':{cx}:{cy},"
             f"scale={out_w}:{cam_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
             f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2[c2];"
-            f"[g2][c2]vstack=inputs=2,setsar=1"
+            f"{stack_order}"
         )
         if has_subs:
             fc += f",{sub_filter}[vout]"
@@ -1442,6 +1444,8 @@ def run_job(job_id, cfg):
                     on_progress=_on_clip_prog,
                     crop_x=cfg.get("crop_x", 50),
                     cam_pos=cfg.get("cam_pos", "bl"),
+                    cam_layout=cfg.get("cam_layout", "bottom"),
+                    cam_ratio=cfg.get("cam_ratio", 38),
                 )
 
                 out_path = os.path.join(job_dir, name)
@@ -1663,6 +1667,15 @@ def create_job():
     if cam_pos not in ("bl", "br", "tl", "tr"):
         cam_pos = "bl"
 
+    cam_layout = (data.get("cam_layout") or "bottom").strip().lower()
+    if cam_layout not in ("bottom", "top"):
+        cam_layout = "bottom"
+
+    try:
+        cam_ratio = int(clamp(float(data.get("cam_ratio", 38)), 28.0, 50.0))
+    except (TypeError, ValueError):
+        cam_ratio = 38
+
     script = (data.get("script") or "hinglish").strip().lower()
     if script not in ("hinglish", "hindi", "english"):
         script = "hinglish"
@@ -1684,6 +1697,8 @@ def create_job():
         "framing": framing,
         "crop_x": crop_x,
         "cam_pos": cam_pos,
+        "cam_layout": cam_layout,
+        "cam_ratio": cam_ratio,
         "script": script,
         "model": model_name,
         "language": (data.get("language") or "").strip() or None,

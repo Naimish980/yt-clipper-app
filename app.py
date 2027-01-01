@@ -933,7 +933,7 @@ def apply_jump_cuts(src, job_dir, stem, start, length, words, has_audio, job_id=
     return out_jc, 0.0, acc, new_words, round(saved, 1)
 
 
-def build_ass(chunks, style, clip_length, script="hinglish", hook_title="", watermark="", watermark_pos="br", watermark_opacity=75):
+def build_ass(chunks, style, clip_length, script="hinglish", hook_title="", watermark="", watermark_pos="br", watermark_opacity=75, seam_y=None):
     """
     Renders pure-transparent (NO background box) ASS captions with 6 real
     animation presets + multi-colour active-word highlighting:
@@ -977,13 +977,19 @@ def build_ass(chunks, style, clip_length, script="hinglish", hook_title="", wate
     else:
         outline, shadow, back_col = 5, 2, "&H80000000"
 
-    alignment, margin_v = {
-        "top": (8, 220),
-        "middle": (5, 0),
-        "bottom": (2, 320),
-    }.get(pos, (2, 320))
-    y_target = {"top": 220, "middle": 960, "bottom": 1920 - margin_v}.get(pos, 1600)
-    y_from = y_target + (48 if pos != "top" else -48)
+    if pos == "seam" and seam_y is not None:
+        sy = int(clamp(float(seam_y), 360, 1560))
+        alignment, margin_v = 2, int(clamp(1920 - sy - int(size * 0.55), 120, 1650))
+        y_target = sy
+        y_from = sy + 44
+    else:
+        alignment, margin_v = {
+            "top": (8, 220),
+            "middle": (5, 0),
+            "bottom": (2, 320),
+        }.get(pos, (2, 320))
+        y_target = {"top": 220, "middle": 960, "bottom": 1920 - margin_v}.get(pos, 1600)
+        y_from = y_target + (48 if pos != "top" else -48)
 
     header = (
         "[Script Info]\n"
@@ -1737,8 +1743,9 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
 
 def make_clip(
     src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script,
-    on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38,
-    split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10,
+    on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=40,
+    split_style="pro_fill", cam_w_pct=28, cam_h_pct=40, cam_x_off=10, cam_y_off=60,
+    game_cut_pct=None, seam_color="#ffd60a",
     audio_boost=True, hook_title="", watermark="", watermark_pos="br", watermark_opacity=75,
     auto_zoom=False, bgm_path=None, bgm_vol=0.14, job_id=None,
     progress_bar=False, progress_bar_color="#ffd60a", logo_path=None, logo_pos="tr",
@@ -1754,6 +1761,12 @@ def make_clip(
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
     fx = clamp(float(crop_x if crop_x is not None else 50), 0.0, 100.0) / 100.0
 
+    # Compute split seam Y in PlayResY=1920 coordinates so captions sit DEAD-CENTER on the divider line!
+    seam_y_1920 = None
+    if framing == "split":
+        cf = clamp(float(cam_ratio or 40), 28.0, 55.0) / 100.0
+        seam_y_1920 = int(1920 * (cf if cam_layout == "top" else (1.0 - cf)))
+
     chunks = chunk_words(words, max_words=max_words)
     ass_name = f"captions_{os.path.splitext(name)[0]}.ass"
     ass_path = os.path.join(job_dir, ass_name)
@@ -1761,10 +1774,15 @@ def make_clip(
     wm_clean = (watermark or style.get("watermark") or "").strip()
     has_subs = bool(chunks) or bool(hk_clean) or bool(wm_clean)
     if has_subs:
+        eff_style = dict(style)
+        # Auto-anchor captions cleanly on the divider seam in Split mode unless user picked top/middle!
+        if framing == "split" and (eff_style.get("pos") or "seam") in ("bottom", "seam"):
+            eff_style["pos"] = "seam"
         with open(ass_path, "w", encoding="utf-8-sig") as f:
             f.write(build_ass(
-                chunks, style, length, script=script, hook_title=hk_clean,
+                chunks, eff_style, length, script=script, hook_title=hk_clean,
                 watermark=wm_clean, watermark_pos=watermark_pos, watermark_opacity=watermark_opacity,
+                seam_y=seam_y_1920,
             ))
 
     # On Render Free Tier (0.1 vCPU / 512MB RAM), optimize speed & RAM heavily
@@ -1803,7 +1821,7 @@ def make_clip(
     cmd += ["-t", f"{length:.3f}"]
 
     zoom_filter = ""
-    if auto_zoom and not IS_RENDER:
+    if auto_zoom and not IS_RENDER and framing != "split":
         # Smooth subtle punch-in (1.00x -> 1.08x) applied BEFORE captions so text stays rock-solid
         zoom_filter = (
             f"scale=w='trunc(({out_w}*(1+0.08*pow(sin(t*0.7),2)))/2)*2':h=-2"
@@ -1858,95 +1876,112 @@ def make_clip(
             f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
     elif framing == "split":
-        # Viral 2-Part Split layouts (1080x1920 or 720x1280):
-        #   - "corner"   : PURE GAME ONLY (webcam cropped OUT!) + zoomed Facecam corner (NO duplicate cam!)
-        #   - "full_cam" : Wide Game (webcam edge excluded!) fitted with blur BG + zoomed Facecam corner
-        #   - "lr"       : Left 50% / Right 50% stacked Top + Bottom (clean 2-part podcast/reaction clip!)
-        cam_frac = clamp(float(cam_ratio or 38), 28.0, 55.0) / 100.0
+        # PRO Viral 2-Part Split layouts (1080x1920 or 720x1280):
+        #   - "pro_fill" : Edge-to-edge SHARP Game (NO ugly blur bars, webcam cut out!) + exact free-drag CAM + glowing seam!
+        #   - "full_cam" : Full wide Game card over dark moody blur BG with crisp border + exact CAM!
+        #   - "corner"   : Same tight Game zoom + exact CAM (legacy alias)
+        #   - "lr"       : Left 50% / Right 50% stacked Top + Bottom (clean podcast/reaction clip!)
+        cam_frac = clamp(float(cam_ratio or 40), 28.0, 55.0) / 100.0
         cam_h = int((out_h * cam_frac) // 2) * 2
         game_h = out_h - cam_h
 
-        # Webcam box dimensions (percentage of source width/height)
-        cw = clamp(float(cam_w_pct or 36), 16.0, 50.0) / 100.0
-        ch = clamp(float(cam_h_pct or 40), 22.0, 60.0) / 100.0
+        # FREE 4-DOF webcam box (exact % of original source frame — drag anywhere!)
+        cw = clamp(float(cam_w_pct if cam_w_pct is not None else 28), 14.0, 60.0) / 100.0
+        ch = clamp(float(cam_h_pct if cam_h_pct is not None else 40), 18.0, 75.0) / 100.0
         is_left = cam_pos in ("bl", "tl")
         is_bottom = cam_pos in ("bl", "br")
-        # Allow nudging webcam box inward (cam_x_off: 0..25% of source width) so chair is skipped & face is centered!
-        x_nudge = clamp(float(cam_x_off or 0), 0.0, 25.0) / 100.0
-        if is_left:
-            cx = f"'min(iw-ow,trunc(iw*{x_nudge:.3f}/2)*2)'"
-            game_cut = clamp(cw + x_nudge, 0.16, 0.58)
-            game_keep_frac = 1.0 - game_cut
-            game_x_expr = f"'trunc(iw*{game_cut:.3f}/2)*2'"
+        x_off = clamp(float(cam_x_off if cam_x_off is not None else 10), 0.0, 86.0) / 100.0
+        if cam_y_off is None:
+            y_off = (1.0 - ch) if is_bottom else 0.0
         else:
-            cx = f"'max(0,iw-ow-trunc(iw*{x_nudge:.3f}/2)*2)'"
-            game_cut = clamp(cw + x_nudge, 0.16, 0.58)
-            game_keep_frac = 1.0 - game_cut
-            game_x_expr = "0"
-        cy = "ih-oh" if is_bottom else "0"
+            y_off = clamp(float(cam_y_off), 0.0, max(0.0, 1.0 - ch))
 
-        # Pure Game crop: EXCLUDE the webcam side completely so streamer NEVER appears twice!
+        # Exact webcam top-left coordinate (supports free drag X & Y!)
+        if cam_y_off is not None:
+            cx_f = clamp(x_off, 0.0, max(0.0, 1.0 - cw))
+        elif is_left:
+            cx_f = clamp(x_off, 0.0, max(0.0, 1.0 - cw))
+        else:
+            cx_f = clamp(1.0 - cw - x_off, 0.0, max(0.0, 1.0 - cw))
+
+        cx = f"'trunc(iw*{cx_f:.3f}/2)*2'"
+        cy = f"'trunc(ih*{y_off:.3f}/2)*2'"
+
+        # Pure Game crop: EXCLUDE the webcam completely so streamer NEVER appears twice!
+        if game_cut_pct is not None:
+            gcut = clamp(float(game_cut_pct), 0.0, 62.0) / 100.0
+        else:
+            # Auto-exclude right past the webcam edge (+2% safety margin so face never peeks in!)
+            if cx_f + cw / 2.0 <= 0.5:
+                gcut = clamp(cx_f + cw + 0.02, 0.16, 0.62)
+            else:
+                gcut = clamp((1.0 - cx_f) + 0.02, 0.16, 0.62)
+
+        game_keep_frac = max(0.35, 1.0 - gcut)
+        game_x_expr = f"'trunc(iw*{gcut:.3f}/2)*2'" if (cx_f + cw / 2.0 <= 0.5) else "0"
         pure_game_crop = f"crop='trunc(iw*{game_keep_frac:.3f}/2)*2':ih:{game_x_expr}:0"
 
-        blur_rad = "14:3" if IS_RENDER else "22:5"
+        # Subtle studio pop (crisp contrast & saturation — makes gameplay & facecam pop!)
+        studio_pop = "" if IS_RENDER else ",eq=contrast=1.05:saturation=1.10"
+        blur_rad = "18:4" if IS_RENDER else "30:6"
+
+        # Glowing sleek divider seam (soft black shadow + crisp bright accent line!)
+        s_col = (seam_color or "#ffd60a").strip()
+        if not HEX_RE.match(s_col):
+            s_col = "#ffd60a"
+
+        def _seam_boxes(sy):
+            return (
+                f"drawbox=x=0:y={max(0, sy - 6)}:w={out_w}:h=12:color=black@0.85:t=fill,"
+                f"drawbox=x=0:y={max(0, sy - 2)}:w={out_w}:h=4:color={s_col}@0.95:t=fill,setsar=1"
+            )
 
         if split_style == "lr":
-            # Split source cleanly down the middle (Left half & Right half)
             left_h, right_h = (cam_h, game_h) if cam_layout == "top" else (game_h, cam_h)
             left_f = (
                 f"[g]crop='trunc(iw/2/2)*2':ih:0:0,"
                 f"scale={out_w}:{left_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-                f"crop={out_w}:{left_h}:(iw-ow)/2:(ih-oh)/2[pL];"
+                f"crop={out_w}:{left_h}:(iw-ow)/2:(ih-oh)/2{studio_pop}[pL];"
             )
             right_f = (
                 f"[c]crop='trunc(iw/2/2)*2':ih:'trunc(iw/2/2)*2':0,"
                 f"scale={out_w}:{right_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-                f"crop={out_w}:{right_h}:(iw-ow)/2:(ih-oh)/2[pR];"
+                f"crop={out_w}:{right_h}:(iw-ow)/2:(ih-oh)/2{studio_pop}[pR];"
             )
             stack_in = "[pL][pR]" if cam_layout == "top" else "[pR][pL]"
             seam_y = left_h if cam_layout == "top" else right_h
-            fc = (
-                f"[0:v:0]split=2[g][c];"
-                f"{left_f}{right_f}"
-                f"{stack_in}vstack=inputs=2,"
-                f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
-            )
+            fc = f"[0:v:0]split=2[g][c];{left_f}{right_f}{stack_in}vstack=inputs=2,{_seam_boxes(seam_y)}"
         elif split_style == "full_cam":
-            # Wide Game (with webcam side cleanly excluded!) fitted over blur BG + zoomed facecam
+            # Full wide Game card with crisp 3px frame over dark moody blur BG + exact free-drag CAM!
             cam_part = (
                 f"[c]crop='trunc(iw*{cw:.3f}/2)*2':'trunc(ih*{ch:.3f}/2)*2':{cx}:{cy},"
                 f"scale={out_w}:{cam_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-                f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2[c2];"
+                f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2{studio_pop}[c2];"
             )
             full_part = (
                 f"[g]{pure_game_crop},split=2[gbg][gfg];"
                 f"[gbg]scale={out_w}:{game_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-                f"crop={out_w}:{game_h},boxblur={blur_rad},eq=brightness=-0.15[gbg2];"
-                f"[gfg]scale={out_w}:{game_h}:force_original_aspect_ratio=decrease:flags={scale_flag}[gfg2];"
+                f"crop={out_w}:{game_h},boxblur={blur_rad},eq=brightness=-0.28:saturation=0.8[gbg2];"
+                f"[gfg]scale={out_w}:{game_h}:force_original_aspect_ratio=decrease:flags={scale_flag}{studio_pop},"
+                f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=3[gfg2];"
                 f"[gbg2][gfg2]overlay=(W-w)/2:(H-h)/2[g2];"
             )
             stack_in = "[c2][g2]" if cam_layout == "top" else "[g2][c2]"
             seam_y = cam_h if cam_layout == "top" else game_h
-            fc = (
-                f"[0:v:0]split=2[g][c];"
-                f"{full_part}{cam_part}"
-                f"{stack_in}vstack=inputs=2,"
-                f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
-            )
+            fc = f"[0:v:0]split=2[g][c];{full_part}{cam_part}{stack_in}vstack=inputs=2,{_seam_boxes(seam_y)}"
         else:
-            # Pure Game ONLY (NO duplicate facecam!) + zoomed Facecam corner
+            # PRO EDGE-TO-EDGE ("pro_fill" / "corner"): ZERO blurry empty bars, ZERO duplicate cam, crisp studio pop!
             stack_in = "[c2][g2]" if cam_layout == "top" else "[g2][c2]"
             seam_y = cam_h if cam_layout == "top" else game_h
             fc = (
                 f"[0:v:0]split=2[g][c];"
                 f"[g]{pure_game_crop},"
                 f"scale={out_w}:{game_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-                f"crop={out_w}:{game_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2[g2];"
+                f"crop={out_w}:{game_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2{studio_pop}[g2];"
                 f"[c]crop='trunc(iw*{cw:.3f}/2)*2':'trunc(ih*{ch:.3f}/2)*2':{cx}:{cy},"
                 f"scale={out_w}:{cam_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
-                f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2[c2];"
-                f"{stack_in}vstack=inputs=2,"
-                f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
+                f"crop={out_w}:{cam_h}:(iw-ow)/2:(ih-oh)/2{studio_pop}[c2];"
+                f"{stack_in}vstack=inputs=2,{_seam_boxes(seam_y)}"
             )
         v_fc = _finish_v_graph(fc)
     else:
@@ -2316,10 +2351,13 @@ def run_job(job_id, cfg):
                     cam_pos=cfg.get("cam_pos", "bl"),
                     cam_layout=cfg.get("cam_layout", "bottom"),
                     cam_ratio=cfg.get("cam_ratio", 38),
-                    split_style=cfg.get("split_style", "full_cam"),
+                    split_style=cfg.get("split_style", "pro_fill"),
                     cam_w_pct=cfg.get("cam_w_pct", 28),
                     cam_h_pct=cfg.get("cam_h_pct", 40),
                     cam_x_off=cfg.get("cam_x_off", 10),
+                    cam_y_off=cfg.get("cam_y_off"),
+                    game_cut_pct=cfg.get("game_cut_pct"),
+                    seam_color=cfg.get("seam_color", "#ffd60a"),
                     audio_boost=bool(cfg.get("audio_boost", True)),
                     hook_title=eff_hook,
                     watermark=cfg.get("watermark", ""),
@@ -2369,10 +2407,13 @@ def run_job(job_id, cfg):
                             "cam_pos": cfg.get("cam_pos", "bl"),
                             "cam_layout": cfg.get("cam_layout", "bottom"),
                             "cam_ratio": cfg.get("cam_ratio", 38),
-                            "split_style": cfg.get("split_style", "full_cam"),
+                            "split_style": cfg.get("split_style", "pro_fill"),
                             "cam_w_pct": cfg.get("cam_w_pct", 28),
                             "cam_h_pct": cfg.get("cam_h_pct", 40),
                             "cam_x_off": cfg.get("cam_x_off", 10),
+                            "cam_y_off": cfg.get("cam_y_off"),
+                            "game_cut_pct": cfg.get("game_cut_pct"),
+                            "seam_color": cfg.get("seam_color", "#ffd60a"),
                             "audio_boost": bool(cfg.get("audio_boost", True)),
                             "hook_title": eff_hook,
                             "watermark": cfg.get("watermark", ""),
@@ -2635,9 +2676,9 @@ def create_job():
     if cam_layout not in ("bottom", "top"):
         cam_layout = "top"
 
-    split_style = (data.get("split_style") or "full_cam").strip().lower()
-    if split_style not in ("lr", "full_cam", "corner"):
-        split_style = "full_cam"
+    split_style = (data.get("split_style") or "pro_fill").strip().lower()
+    if split_style not in ("pro_fill", "lr", "full_cam", "corner"):
+        split_style = "pro_fill"
 
     try:
         cam_ratio = int(clamp(float(data.get("cam_ratio", 38)), 28.0, 55.0))
@@ -2645,19 +2686,27 @@ def create_job():
         cam_ratio = 38
 
     try:
-        cam_w_pct = int(clamp(float(data.get("cam_w_pct", 28)), 16.0, 50.0))
+        cam_w_pct = int(clamp(float(data.get("cam_w_pct", 28)), 14.0, 60.0))
     except (TypeError, ValueError):
         cam_w_pct = 28
 
     try:
-        cam_h_pct = int(clamp(float(data.get("cam_h_pct", 40)), 22.0, 60.0))
+        cam_h_pct = int(clamp(float(data.get("cam_h_pct", 40)), 18.0, 75.0))
     except (TypeError, ValueError):
         cam_h_pct = 40
 
     try:
-        cam_x_off = int(clamp(float(data.get("cam_x_off", 10)), 0.0, 25.0))
+        cam_x_off = int(clamp(float(data.get("cam_x_off", 10)), 0.0, 86.0))
     except (TypeError, ValueError):
         cam_x_off = 10
+
+    raw_cy = data.get("cam_y_off")
+    cam_y_off = int(clamp(float(raw_cy), 0.0, 82.0)) if raw_cy is not None and str(raw_cy).strip() != "" else None
+    raw_gc = data.get("game_cut_pct")
+    game_cut_pct = int(clamp(float(raw_gc), 0.0, 62.0)) if raw_gc is not None and str(raw_gc).strip() != "" else None
+    seam_color = (data.get("seam_color") or "#ffd60a").strip()
+    if not HEX_RE.match(seam_color):
+        seam_color = "#ffd60a"
 
     script = (data.get("script") or "hinglish").strip().lower()
     if script not in ("hinglish", "hindi", "english"):
@@ -2686,6 +2735,9 @@ def create_job():
         "cam_w_pct": cam_w_pct,
         "cam_h_pct": cam_h_pct,
         "cam_x_off": cam_x_off,
+        "cam_y_off": cam_y_off,
+        "game_cut_pct": game_cut_pct,
+        "seam_color": seam_color,
         "audio_boost": bool(data.get("audio_boost", True)),
         "hook_title": (data.get("hook_title") or "").strip()[:80],
         "watermark": (data.get("watermark") or "").strip()[:40],
@@ -2904,8 +2956,10 @@ def preview_9x16():
             style, "fast", (data.get("framing") or "split"), False, script,
             crop_x=data.get("crop_x", 50), cam_pos=data.get("cam_pos", "bl"),
             cam_layout=data.get("cam_layout", "bottom"), cam_ratio=data.get("cam_ratio", 38),
-            split_style=data.get("split_style", "full_cam"), cam_w_pct=data.get("cam_w_pct", 28),
+            split_style=data.get("split_style", "pro_fill"), cam_w_pct=data.get("cam_w_pct", 28),
             cam_h_pct=data.get("cam_h_pct", 40), cam_x_off=data.get("cam_x_off", 10),
+            cam_y_off=data.get("cam_y_off"), game_cut_pct=data.get("game_cut_pct"),
+            seam_color=data.get("seam_color", "#ffd60a"),
             audio_boost=False, hook_title=hk,
             watermark=(data.get("watermark") or "").strip()[:40],
             watermark_pos=data.get("watermark_pos", "br"),
@@ -3057,8 +3111,10 @@ def rerender_clip(job_id, idx):
             new_style, meta["quality"], meta["framing"], bool(meta.get("clip_has_audio")), meta["script"],
             crop_x=meta.get("crop_x", 50), cam_pos=meta.get("cam_pos", "bl"),
             cam_layout=meta.get("cam_layout", "bottom"), cam_ratio=meta.get("cam_ratio", 38),
-            split_style=meta.get("split_style", "full_cam"), cam_w_pct=meta.get("cam_w_pct", 28),
+            split_style=meta.get("split_style", "pro_fill"), cam_w_pct=meta.get("cam_w_pct", 28),
             cam_h_pct=meta.get("cam_h_pct", 40), cam_x_off=meta.get("cam_x_off", 10),
+            cam_y_off=meta.get("cam_y_off"), game_cut_pct=meta.get("game_cut_pct"),
+            seam_color=meta.get("seam_color", "#ffd60a"),
             audio_boost=bool(meta.get("audio_boost", True)),
             hook_title=new_hook,
             watermark=str(wm_text or "").strip()[:40],

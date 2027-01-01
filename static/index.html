@@ -618,8 +618,8 @@
       <div id="camPosBox" style="display:none;margin-top:8px">
         <span class="muted" style="display:block;margin-bottom:4px">2-Part Split Style</span>
         <div class="chips scroll-strip" id="splitStyleChips" style="margin-bottom:8px">
-          <button class="chip active" type="button" data-ss="full_cam">🎮 Full Game + Cam (Best!)</button>
-          <button class="chip" type="button" data-ss="corner">Zoom Game + Cam</button>
+          <button class="chip active" type="button" data-ss="pro_fill">🔥 Pro Fill (No Blur!)</button>
+          <button class="chip" type="button" data-ss="full_cam">Full Card + Dark BG</button>
           <button class="chip" type="button" data-ss="lr">Left | Right (50/50)</button>
         </div>
         <span class="muted" style="display:block;margin-bottom:4px">Clip mein Streamer Cam kahan rakhein?</span>
@@ -651,20 +651,29 @@
           </div>
           <div class="flex-row" style="margin-bottom:6px">
             <span class="muted" style="white-space:nowrap;min-width:98px">Cam Width: <b id="camWVal">28%</b></span>
-            <input type="range" id="camW" min="16" max="50" value="28">
+            <input type="range" id="camW" min="14" max="60" value="28">
           </div>
           <div class="flex-row" style="margin-bottom:6px">
             <span class="muted" style="white-space:nowrap;min-width:98px">Cam Height: <b id="camHVal">40%</b></span>
-            <input type="range" id="camH" min="22" max="60" value="40">
+            <input type="range" id="camH" min="18" max="75" value="40">
           </div>
-          <div class="flex-row">
-            <span class="muted" style="white-space:nowrap;min-width:98px">Face Shift: <b id="camXVal">10%</b></span>
-            <input type="range" id="camX" min="0" max="25" value="10">
+          <div class="flex-row" style="margin-bottom:6px">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Cam Left (X): <b id="camXVal">10%</b></span>
+            <input type="range" id="camX" min="0" max="86" value="10">
+          </div>
+          <div class="flex-row" style="margin-bottom:6px">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Cam Top (Y): <b id="camYVal">60%</b></span>
+            <input type="range" id="camY" min="0" max="82" value="60">
+          </div>
+          <div class="flex-row" style="margin-bottom:6px">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Seam Line:</span>
+            <input type="color" id="seamColor" value="#ffd60a" style="width:42px;height:26px;padding:0;border:none">
+            <button class="btn-dl" id="splitPrevBtn" type="button" style="flex:1">👁️ Check Final Split</button>
           </div>
         </div>
         <span class="muted" style="display:block;margin-bottom:4px">Split Ratio (Cam Size)</span>
         <div class="chips scroll-strip" id="camRatioChips">
-          <button class="chip active" type="button" data-rat="38">38% Cam / 62% Game</button>
+          <button class="chip active" type="button" data-rat="40">40% Cam / 60% Game (Pro)</button>
           <button class="chip" type="button" data-rat="45">45% / 55%</button>
           <button class="chip" type="button" data-rat="50">50 / 50</button>
         </div>
@@ -841,7 +850,8 @@
           <div>
             <label>Position</label>
             <select id="pos">
-              <option value="bottom" selected>Bottom</option>
+              <option value="bottom" selected>Bottom (Auto Seam in Split)</option>
+              <option value="seam">Divider Seam (Split Best)</option>
               <option value="middle">Middle</option>
               <option value="top">Top</option>
             </select>
@@ -1022,13 +1032,14 @@
   let clipMode = "best";
   let framingMode = "crop";
   let cropX = 50;
-  let splitStyle = "full_cam";
+  let splitStyle = "pro_fill";
   let camPos = "bl";
   let camLayout = "bottom";
-  let camRatio = 38;
+  let camRatio = 40;
   let camW = 28;
   let camH = 40;
   let camXOff = 10;
+  let camYOff = 60;
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -1476,7 +1487,7 @@
         body: JSON.stringify({
           upload_id: uploadedId || "", url, quality: $("quality").value,
           framing: framingMode, crop_x: cropX, cam_pos: camPos, cam_layout: camLayout,
-          cam_ratio: camRatio, split_style: splitStyle, cam_w_pct: camW, cam_h_pct: camH, cam_x_off: camXOff,
+          cam_ratio: camRatio, split_style: splitStyle, cam_w_pct: camW, cam_h_pct: camH, cam_x_off: camXOff, cam_y_off: camYOff, seam_color: $("seamColor").value,
           hook_title: $("hookTitle").value.trim(), watermark: $("wmText").value.trim(),
           watermark_pos: $("wmPos").value, watermark_opacity: Number($("wmOp").value) || 75,
           progress_bar: $("progressBarOn").checked, progress_bar_color: $("pbarColor").value,
@@ -1604,10 +1615,14 @@
   };
   renderPresets();
 
-  // ---- live real-frame crop overlay (exact pixel preview + DRAG & RESIZE!) ----
+  // ---- live real-frame crop overlay (FREE 4-DOF drag anywhere & resize!) ----
+  function syncCamSliders() {
+    $("camW").value = camW; $("camWVal").textContent = camW + "%";
+    $("camH").value = camH; $("camHVal").textContent = camH + "%";
+    $("camX").value = camXOff; $("camXVal").textContent = camXOff + "%";
+    $("camY").value = camYOff; $("camYVal").textContent = camYOff + "%";
+  }
   function updateSnapBoxes() {
-    const isLeft = camPos === "bl" || camPos === "tl";
-    const isBottom = camPos === "bl" || camPos === "br";
     const camBox = $("snapCam"), gameBox = $("snapGame"), rz = $("snapResize");
     if (splitStyle === "lr") {
       camBox.style.left = "0"; camBox.style.right = "auto"; camBox.style.top = "0"; camBox.style.bottom = "0";
@@ -1617,36 +1632,40 @@
       gameBox.style.left = "50%"; gameBox.style.right = "0"; gameBox.style.width = "50%"; gameBox.textContent = "RIGHT 50%";
       return;
     }
+    camXOff = Math.max(0, Math.min(100 - camW, camXOff));
+    camYOff = Math.max(0, Math.min(100 - camH, camYOff));
+    const camCenterLeft = (camXOff + camW / 2) <= 50;
     rz.style.display = "block";
-    rz.style.left = isLeft ? "auto" : "-6px";
-    rz.style.right = isLeft ? "-6px" : "auto";
-    rz.style.top = isBottom ? "-6px" : "auto";
-    rz.style.bottom = isBottom ? "auto" : "-6px";
+    rz.style.left = camCenterLeft ? "auto" : "-6px";
+    rz.style.right = camCenterLeft ? "-6px" : "auto";
+    rz.style.top = (camYOff + camH / 2) >= 50 ? "-6px" : "auto";
+    rz.style.bottom = (camYOff + camH / 2) >= 50 ? "auto" : "-6px";
     camBox.style.width = camW + "%";
     camBox.style.height = camH + "%";
-    camBox.style.left = isLeft ? (camXOff + "%") : "auto";
-    camBox.style.right = isLeft ? "auto" : (camXOff + "%");
-    camBox.style.bottom = isBottom ? "0" : "auto";
-    camBox.style.top = isBottom ? "auto" : "0";
+    camBox.style.left = camXOff + "%";
+    camBox.style.right = "auto";
+    camBox.style.top = camYOff + "%";
+    camBox.style.bottom = "auto";
     camBox.firstChild.nodeValue = "CAM";
-    const cut = Math.min(58, camW + camXOff);
+    // Auto-show exact pure GAME zone (excludes CAM box + 2% safety margin so ZERO duplicate face!)
+    const gcut = camCenterLeft ? Math.min(62, camXOff + camW + 2) : Math.min(62, (100 - camXOff) + 2);
     gameBox.textContent = "PURE GAME";
-    gameBox.style.width = (100 - cut) + "%";
-    gameBox.style.left = isLeft ? (cut + "%") : "0";
-    gameBox.style.right = isLeft ? "0" : "auto";
+    gameBox.style.width = Math.max(35, 100 - gcut) + "%";
+    gameBox.style.left = camCenterLeft ? (gcut + "%") : "0";
+    gameBox.style.right = "auto";
   }
 
-  // Pointer drag & resize on #snapCam (mouse + mobile touch!)
+  // Pointer FREE 2D drag & resize on #snapCam (mouse + mobile touch!)
   (function initSnapDrag() {
     const camBox = $("snapCam"), rz = $("snapResize"), wrap = $("snapWrap");
-    let mode = null, sx = 0, sy = 0, startW = 0, startH = 0, startOff = 0;
+    let mode = null, sx = 0, sy = 0, startW = 0, startH = 0, startX = 0, startY = 0;
     function start(ev, m) {
       if (splitStyle === "lr") return;
       ev.preventDefault(); ev.stopPropagation();
       mode = m;
       const pt = ev.touches ? ev.touches[0] : ev;
       sx = pt.clientX; sy = pt.clientY;
-      startW = camW; startH = camH; startOff = camXOff;
+      startW = camW; startH = camH; startX = camXOff; startY = camYOff;
     }
     function move(ev) {
       if (!mode) return;
@@ -1655,17 +1674,28 @@
       const pt = ev.touches ? ev.touches[0] : ev;
       const dxPct = ((pt.clientX - sx) / rect.width) * 100;
       const dyPct = ((pt.clientY - sy) / rect.height) * 100;
-      const isLeft = camPos === "bl" || camPos === "tl";
-      const isBottom = camPos === "bl" || camPos === "br";
       if (mode === "drag") {
-        camXOff = Math.round(Math.max(0, Math.min(25, startOff + (isLeft ? dxPct : -dxPct))));
-        $("camX").value = camXOff; $("camXVal").textContent = camXOff + "%";
+        camXOff = Math.round(Math.max(0, Math.min(100 - camW, startX + dxPct)));
+        camYOff = Math.round(Math.max(0, Math.min(100 - camH, startY + dyPct)));
       } else {
-        camW = Math.round(Math.max(16, Math.min(50, startW + (isLeft ? dxPct : -dxPct))));
-        camH = Math.round(Math.max(22, Math.min(60, startH + (isBottom ? -dyPct : dyPct))));
-        $("camW").value = camW; $("camWVal").textContent = camW + "%";
-        $("camH").value = camH; $("camHVal").textContent = camH + "%";
+        const isLeft = (startX + startW / 2) <= 50;
+        const isBot = (startY + startH / 2) >= 50;
+        if (isLeft) {
+          camW = Math.round(Math.max(14, Math.min(60, startW + dxPct)));
+        } else {
+          const nw = Math.round(Math.max(14, Math.min(60, startW - dxPct)));
+          camXOff = Math.round(Math.max(0, startX + (startW - nw)));
+          camW = nw;
+        }
+        if (isBot) {
+          const nh = Math.round(Math.max(18, Math.min(75, startH - dyPct)));
+          camYOff = Math.round(Math.max(0, startY + (startH - nh)));
+          camH = nh;
+        } else {
+          camH = Math.round(Math.max(18, Math.min(75, startH + dyPct)));
+        }
       }
+      syncCamSliders();
       updateSnapBoxes();
     }
     function end() { mode = null; }
@@ -1678,6 +1708,7 @@
     window.addEventListener("mouseup", end);
     window.addEventListener("touchend", end);
   })();
+  $("splitPrevBtn").onclick = () => $("exactPrevBtn").click();
 
   async function grabSnapshot(silent = false, atSec = null) {
     const url = $("url").value.trim();
@@ -1739,6 +1770,12 @@
       $("camPosChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
       b.classList.add("active");
       camPos = b.dataset.cam;
+      // Snap free box coordinates to selected corner cleanly!
+      if (camPos === "bl") { camXOff = 8; camYOff = Math.max(0, 100 - camH); }
+      else if (camPos === "br") { camXOff = Math.max(0, 100 - camW - 4); camYOff = Math.max(0, 100 - camH); }
+      else if (camPos === "tl") { camXOff = 8; camYOff = 0; }
+      else { camXOff = Math.max(0, 100 - camW - 4); camYOff = 0; }
+      syncCamSliders();
       updateSnapBoxes();
     };
   });
@@ -1753,20 +1790,26 @@
   });
 
   $("camW").oninput = e => {
-    camW = Math.max(16, Math.min(50, Math.round(Number(e.target.value) || 28)));
+    camW = Math.max(14, Math.min(60, Math.round(Number(e.target.value) || 28)));
     $("camWVal").textContent = camW + "%";
     updateSnapBoxes();
   };
 
   $("camH").oninput = e => {
-    camH = Math.max(22, Math.min(60, Math.round(Number(e.target.value) || 40)));
+    camH = Math.max(18, Math.min(75, Math.round(Number(e.target.value) || 40)));
     $("camHVal").textContent = camH + "%";
     updateSnapBoxes();
   };
 
   $("camX").oninput = e => {
-    camXOff = Math.max(0, Math.min(25, Math.round(Number(e.target.value) || 10)));
+    camXOff = Math.max(0, Math.min(100 - camW, Math.round(Number(e.target.value) || 0)));
     $("camXVal").textContent = camXOff + "%";
+    updateSnapBoxes();
+  };
+
+  $("camY").oninput = e => {
+    camYOff = Math.max(0, Math.min(100 - camH, Math.round(Number(e.target.value) || 0)));
+    $("camYVal").textContent = camYOff + "%";
     updateSnapBoxes();
   };
 
@@ -1980,6 +2023,8 @@
       cam_w_pct: camW,
       cam_h_pct: camH,
       cam_x_off: camXOff,
+      cam_y_off: camYOff,
+      seam_color: $("seamColor").value,
       audio_boost: $("audioBoostOn").checked,
       hook_title: $("hookTitle").value.trim(),
       watermark: $("wmText").value.trim(),

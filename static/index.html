@@ -214,6 +214,48 @@
   }
   .snap-cam {
     border: 2px solid #ff3b5c; background: rgba(255,59,92,0.22); color: #fecdd3;
+    pointer-events: auto; cursor: move; touch-action: none; user-select: none;
+  }
+  .snap-resize {
+    position: absolute; width: 16px; height: 16px; border-radius: 50%;
+    background: #ff3b5c; border: 2px solid #fff; cursor: nwse-resize;
+    right: -6px; top: -6px; touch-action: none;
+  }
+  .preset-bar {
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;
+  }
+  .preset-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    background: var(--panel); border: 1px solid var(--border); color: var(--text); cursor: pointer;
+  }
+  .preset-pill:hover { border-color: var(--accent); }
+  .preset-del {
+    color: var(--err); font-weight: 900; padding-left: 3px; cursor: pointer;
+  }
+  .clip-actions {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 6px;
+  }
+  .clip-actions .btn-dl, .clip-actions a {
+    text-align: center; text-decoration: none; font-size: 11px; padding: 6px 4px;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    cursor: pointer; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .clip-actions .btn-dl:hover, .clip-actions a:hover { border-color: var(--accent); }
+  .clip-meta-box {
+    margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: var(--panel);
+    border: 1px solid var(--border); font-size: 11px; color: var(--muted);
+  }
+  .clip-meta-box strong { color: var(--text); display: block; margin-bottom: 2px; }
+  .trim-row {
+    display: flex; gap: 5px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; font-size: 11px;
+  }
+  .trim-row input {
+    width: 68px; padding: 4px 6px; font-size: 11.5px;
+  }
+  .trim-nudge {
+    padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font-size: 10.5px; font-weight: 700; cursor: pointer;
   }
   .cap-edit-box {
     display: none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);
@@ -545,8 +587,13 @@
           <div class="snap-wrap" id="snapWrap">
             <img id="snapImg" alt="video snapshot">
             <div class="snap-box snap-game" id="snapGame">GAME</div>
-            <div class="snap-box snap-cam" id="snapCam">CAM</div>
+            <div class="snap-box snap-cam" id="snapCam">CAM<div class="snap-resize" id="snapResize" title="Resize box"></div></div>
           </div>
+          <div class="flex-row" id="snapScrubWrap" style="display:none;margin-bottom:6px">
+            <span class="muted" style="white-space:nowrap;min-width:98px">Frame: <b id="snapAtVal">0:00</b></span>
+            <input type="range" id="snapTime" min="0" max="60" value="0" step="1">
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-bottom:6px">Tip: Red <b>CAM</b> box ko direct drag/resize kar sakte ho!</div>
           <span class="muted" style="display:block;margin-bottom:4px">Facecam corner (original video se cut hoga!)</span>
           <div class="chips scroll-strip" id="camPosChips" style="margin-bottom:8px">
             <button class="chip active" type="button" data-cam="bl">Bottom Left</button>
@@ -575,8 +622,31 @@
         </div>
       </div>
 
+      <div class="flex-row" style="justify-content:space-between;margin-top:8px">
+        <label style="margin:0">⭐ My Presets (1-Click Save)</label>
+        <button class="btn-dl" id="savePresetBtn" type="button">+ Save Current</button>
+      </div>
+      <div class="preset-bar" id="presetBar"></div>
+
       <label>🔥 Hook Title (Optional — first 3.5s upar!)</label>
       <input type="text" id="hookTitle" maxlength="80" placeholder="e.g. WAIT FOR THE END 😂">
+
+      <div class="row" style="margin-top:8px">
+        <div>
+          <label>Channel Watermark (@handle)</label>
+          <input type="text" id="wmText" maxlength="40" placeholder="e.g. @YourChannel">
+        </div>
+        <div>
+          <label>Position</label>
+          <select id="wmPos">
+            <option value="br" selected>Bottom Right</option>
+            <option value="bl">Bottom Left</option>
+            <option value="tr">Top Right</option>
+            <option value="tl">Top Left</option>
+            <option value="mid">Center Seam</option>
+          </select>
+        </div>
+      </div>
 
       <label>Font Chuno (22 Fonts)</label>
       <div class="font-grid" id="fontGrid">
@@ -740,12 +810,32 @@
             <label>Custom Font Name</label>
             <input type="text" id="font" value="Poppins ExtraBold" placeholder="Type font...">
           </div>
+          <div>
+            <label>Watermark Opacity: <span id="wmOpVal">75%</span></label>
+            <input type="range" id="wmOp" min="15" max="100" value="75">
+          </div>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <div>
+            <label>🎵 Background Music (MP3)</label>
+            <div class="flex-row" style="gap:6px">
+              <input type="file" id="bgmFile" accept=".mp3,.m4a,.wav,.ogg,.aac" style="display:none">
+              <button class="btn-dl" id="bgmBtn" type="button">Upload BGM</button>
+              <button class="btn-dl" id="bgmClearBtn" type="button" style="display:none">✕</button>
+              <span class="muted" id="bgmInfo" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">None</span>
+            </div>
+          </div>
+          <div>
+            <label>BGM Volume: <span id="bgmVolVal">14%</span></label>
+            <input type="range" id="bgmVol" min="4" max="50" value="14">
+          </div>
         </div>
         <div class="flex-row" style="margin-top:10px;gap:14px;flex-wrap:wrap;font-size:12.5px">
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="captionsOn" checked> Captions On</label>
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="highlightOn" checked> Multi-colour Pop</label>
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="upperOn"> UPPERCASE</label>
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="emojiOn"> Auto Emojis</label>
+          <label style="margin:0;color:var(--text)"><input type="checkbox" id="autoZoomOn"> 🎥 Punch-In Zoom</label>
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="audioBoostOn" checked> 🔊 Audio Boost (-14 LUFS)</label>
         </div>
       </details>
@@ -1203,33 +1293,193 @@
   $("cropX").oninput = e => setCropX(e.target.value);
   $("focusChips").querySelectorAll(".chip").forEach(b => b.onclick = () => setCropX(b.dataset.x));
 
-  // ---- live real-frame crop overlay (exact pixel preview before rendering!) ----
+  let bgmId = "", snapDur = 0, snapTimer = null;
+
+  $("wmOp").oninput = e => { $("wmOpVal").textContent = e.target.value + "%"; };
+  $("bgmVol").oninput = e => { $("bgmVolVal").textContent = e.target.value + "%"; };
+  $("bgmBtn").onclick = () => $("bgmFile").click();
+  $("bgmClearBtn").onclick = () => {
+    bgmId = ""; $("bgmInfo").textContent = "None"; $("bgmClearBtn").style.display = "none"; $("bgmFile").value = "";
+  };
+  $("bgmFile").onchange = async () => {
+    const f = $("bgmFile").files[0]; if (!f) return;
+    $("bgmBtn").disabled = true; $("bgmBtn").textContent = "Uploading...";
+    try {
+      const fd = new FormData(); fd.append("file", f);
+      const r = await fetch("/api/bgm", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "BGM upload fail", "err"); return; }
+      bgmId = d.bgm_id;
+      $("bgmInfo").textContent = d.filename;
+      $("bgmClearBtn").style.display = "inline-block";
+      setStatus(`🎵 BGM "${d.filename}" ready! Volume slider se level set karo.`);
+    } catch { setStatus("BGM upload error", "err"); }
+    finally { $("bgmBtn").disabled = false; $("bgmBtn").textContent = "Upload BGM"; }
+  };
+
+  // ---- Save My Presets (localStorage) ----
+  const PRESET_KEY = "yt_clipper_presets_v1";
+  function readPresets() {
+    try { return JSON.parse(localStorage.getItem(PRESET_KEY) || "[]") || []; } catch { return []; }
+  }
+  function savePresets(list) {
+    try { localStorage.setItem(PRESET_KEY, JSON.stringify(list)); } catch {}
+  }
+  function currentPresetState() {
+    return {
+      framing: framingMode, splitStyle, camPos, camLayout, camRatio, camW, camH, camXOff, cropX,
+      font: style.font, anim: style.anim, combo: style.combo,
+      size: style.size, max_words: style.max_words, pos: style.pos, outline: style.outline,
+      upper: style.upper, highlight: style.highlight,
+      hookTitle: $("hookTitle").value.trim(),
+      wmText: $("wmText").value.trim(),
+      wmPos: $("wmPos").value,
+      wmOp: Number($("wmOp").value) || 75,
+      autoEmoji: $("emojiOn").checked,
+      autoZoom: $("autoZoomOn").checked,
+      audioBoost: $("audioBoostOn").checked,
+    };
+  }
+  function applyPresetState(p) {
+    if (!p) return;
+    if (p.framing) { const b = document.querySelector(`#framingChips .chip[data-fr="${p.framing}"]`); if (b) b.click(); }
+    if (p.splitStyle) { const b = document.querySelector(`#splitStyleChips .chip[data-ss="${p.splitStyle}"]`); if (b) b.click(); }
+    if (p.camPos) { const b = document.querySelector(`#camPosChips .chip[data-cam="${p.camPos}"]`); if (b) b.click(); }
+    if (p.camLayout) { const b = document.querySelector(`#camLayoutChips .chip[data-lay="${p.camLayout}"]`); if (b) b.click(); }
+    if (p.camRatio) { const b = document.querySelector(`#camRatioChips .chip[data-rat="${p.camRatio}"]`); if (b) b.click(); }
+    if (p.camW != null) { camW = p.camW; $("camW").value = camW; $("camWVal").textContent = camW + "%"; }
+    if (p.camH != null) { camH = p.camH; $("camH").value = camH; $("camHVal").textContent = camH + "%"; }
+    if (p.camXOff != null) { camXOff = p.camXOff; $("camX").value = camXOff; $("camXVal").textContent = camXOff + "%"; }
+    if (p.cropX != null) setCropX(p.cropX);
+    if (p.font) {
+      $("font").value = p.font;
+      const fb = document.querySelector(`#fontGrid .font-btn[data-font="${CSS.escape(p.font)}"]`);
+      if (fb) fb.click(); else $("font").dispatchEvent(new Event("input"));
+    }
+    if (p.anim) { const ab = document.querySelector(`#animGrid .chip[data-anim="${p.anim}"]`); if (ab) ab.click(); }
+    if (p.combo && p.combo !== "custom") { const cb = document.querySelector(`#comboGrid .chip[data-combo="${p.combo}"]`); if (cb) cb.click(); }
+    if (p.size) { style.size = p.size; $("size").value = p.size; $("sizeVal").textContent = p.size + "px"; }
+    if (p.max_words) { style.max_words = p.max_words; $("maxWords").value = p.max_words; $("maxWordsVal").textContent = p.max_words; }
+    if (p.pos) { style.pos = p.pos; $("pos").value = p.pos; }
+    if (p.outline) { style.outline = p.outline; $("outline").value = p.outline; }
+    if (p.upper != null) { style.upper = p.upper; $("upperOn").checked = p.upper; }
+    if (p.highlight != null) { style.highlight = p.highlight; $("highlightOn").checked = p.highlight; }
+    if (p.hookTitle != null) $("hookTitle").value = p.hookTitle;
+    if (p.wmText != null) $("wmText").value = p.wmText;
+    if (p.wmPos) $("wmPos").value = p.wmPos;
+    if (p.wmOp != null) { $("wmOp").value = p.wmOp; $("wmOpVal").textContent = p.wmOp + "%"; }
+    if (p.autoEmoji != null) $("emojiOn").checked = p.autoEmoji;
+    if (p.autoZoom != null) $("autoZoomOn").checked = p.autoZoom;
+    if (p.audioBoost != null) $("audioBoostOn").checked = p.audioBoost;
+    updateSplitPreview(); updateSnapBoxes(); refreshPreview();
+  }
+  function renderPresets() {
+    const bar = $("presetBar");
+    const list = readPresets();
+    if (!list.length) { bar.innerHTML = `<span class="muted" style="font-size:11px">Apna favourite setup save karo (1-click reuse)!</span>`; return; }
+    bar.innerHTML = list.map((p, i) =>
+      `<span class="preset-pill" data-pi="${i}">${p.name} <span class="preset-del" data-di="${i}" title="Delete">×</span></span>`
+    ).join("");
+    bar.querySelectorAll(".preset-pill").forEach(el => {
+      el.onclick = ev => {
+        if (ev.target.dataset.di != null) return;
+        const p = readPresets()[Number(el.dataset.pi)];
+        if (p) { applyPresetState(p.data); setStatus(`⭐ Preset "${p.name}" apply ho gaya!`); }
+      };
+    });
+    bar.querySelectorAll(".preset-del").forEach(el => {
+      el.onclick = ev => {
+        ev.stopPropagation();
+        const l = readPresets(); l.splice(Number(el.dataset.di), 1); savePresets(l); renderPresets();
+      };
+    });
+  }
+  $("savePresetBtn").onclick = () => {
+    const name = prompt("Preset ka naam do (jaise: Carry Gaming):", "My Gaming");
+    if (!name || !name.trim()) return;
+    const list = readPresets().filter(x => x.name !== name.trim());
+    list.unshift({ name: name.trim().slice(0, 24), data: currentPresetState() });
+    savePresets(list.slice(0, 8)); renderPresets();
+    setStatus(`⭐ Preset "${name.trim()}" save ho gaya!`);
+  };
+  renderPresets();
+
+  // ---- live real-frame crop overlay (exact pixel preview + DRAG & RESIZE!) ----
   function updateSnapBoxes() {
     const isLeft = camPos === "bl" || camPos === "tl";
     const isBottom = camPos === "bl" || camPos === "br";
-    const camBox = $("snapCam"), gameBox = $("snapGame");
+    const camBox = $("snapCam"), gameBox = $("snapGame"), rz = $("snapResize");
+    if (splitStyle === "lr") {
+      camBox.style.left = "0"; camBox.style.right = "auto"; camBox.style.top = "0"; camBox.style.bottom = "0";
+      camBox.style.width = "50%"; camBox.style.height = "100%";
+      camBox.firstChild.nodeValue = "LEFT 50%";
+      rz.style.display = "none";
+      gameBox.style.left = "50%"; gameBox.style.right = "0"; gameBox.style.width = "50%"; gameBox.textContent = "RIGHT 50%";
+      return;
+    }
+    rz.style.display = "block";
+    rz.style.left = isLeft ? "auto" : "-6px";
+    rz.style.right = isLeft ? "-6px" : "auto";
+    rz.style.top = isBottom ? "-6px" : "auto";
+    rz.style.bottom = isBottom ? "auto" : "-6px";
     camBox.style.width = camW + "%";
     camBox.style.height = camH + "%";
     camBox.style.left = isLeft ? (camXOff + "%") : "auto";
     camBox.style.right = isLeft ? "auto" : (camXOff + "%");
     camBox.style.bottom = isBottom ? "0" : "auto";
     camBox.style.top = isBottom ? "auto" : "0";
-
+    camBox.firstChild.nodeValue = "CAM";
     const cut = Math.min(58, camW + camXOff);
-    if (splitStyle === "lr") {
-      camBox.style.left = "0"; camBox.style.right = "auto"; camBox.style.top = "0"; camBox.style.bottom = "0";
-      camBox.style.width = "50%"; camBox.style.height = "100%"; camBox.textContent = "LEFT 50%";
-      gameBox.style.left = "50%"; gameBox.style.right = "0"; gameBox.style.width = "50%"; gameBox.textContent = "RIGHT 50%";
-    } else {
-      camBox.textContent = "CAM";
-      gameBox.textContent = "PURE GAME";
-      gameBox.style.width = (100 - cut) + "%";
-      gameBox.style.left = isLeft ? (cut + "%") : "0";
-      gameBox.style.right = isLeft ? "0" : "auto";
-    }
+    gameBox.textContent = "PURE GAME";
+    gameBox.style.width = (100 - cut) + "%";
+    gameBox.style.left = isLeft ? (cut + "%") : "0";
+    gameBox.style.right = isLeft ? "0" : "auto";
   }
 
-  async function grabSnapshot(silent = false) {
+  // Pointer drag & resize on #snapCam (mouse + mobile touch!)
+  (function initSnapDrag() {
+    const camBox = $("snapCam"), rz = $("snapResize"), wrap = $("snapWrap");
+    let mode = null, sx = 0, sy = 0, startW = 0, startH = 0, startOff = 0;
+    function start(ev, m) {
+      if (splitStyle === "lr") return;
+      ev.preventDefault(); ev.stopPropagation();
+      mode = m;
+      const pt = ev.touches ? ev.touches[0] : ev;
+      sx = pt.clientX; sy = pt.clientY;
+      startW = camW; startH = camH; startOff = camXOff;
+    }
+    function move(ev) {
+      if (!mode) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const pt = ev.touches ? ev.touches[0] : ev;
+      const dxPct = ((pt.clientX - sx) / rect.width) * 100;
+      const dyPct = ((pt.clientY - sy) / rect.height) * 100;
+      const isLeft = camPos === "bl" || camPos === "tl";
+      const isBottom = camPos === "bl" || camPos === "br";
+      if (mode === "drag") {
+        camXOff = Math.round(Math.max(0, Math.min(25, startOff + (isLeft ? dxPct : -dxPct))));
+        $("camX").value = camXOff; $("camXVal").textContent = camXOff + "%";
+      } else {
+        camW = Math.round(Math.max(16, Math.min(50, startW + (isLeft ? dxPct : -dxPct))));
+        camH = Math.round(Math.max(22, Math.min(60, startH + (isBottom ? -dyPct : dyPct))));
+        $("camW").value = camW; $("camWVal").textContent = camW + "%";
+        $("camH").value = camH; $("camHVal").textContent = camH + "%";
+      }
+      updateSnapBoxes();
+    }
+    function end() { mode = null; }
+    camBox.addEventListener("mousedown", e => start(e, "drag"));
+    camBox.addEventListener("touchstart", e => start(e, "drag"), { passive: false });
+    rz.addEventListener("mousedown", e => start(e, "resize"));
+    rz.addEventListener("touchstart", e => start(e, "resize"), { passive: false });
+    window.addEventListener("mousemove", move);
+    window.addEventListener("touchmove", move, { passive: false });
+    window.addEventListener("mouseup", end);
+    window.addEventListener("touchend", end);
+  })();
+
+  async function grabSnapshot(silent = false, atSec = null) {
     const url = $("url").value.trim();
     if (!uploadedId && !url) {
       if (!silent) setStatus("Real frame ke liye pehle video upload karo!", "warn");
@@ -1238,9 +1488,11 @@
     $("snapBtn").disabled = true;
     $("snapBtn").textContent = "Loading...";
     try {
+      const body = { upload_id: uploadedId || "", url, quality: $("quality").value };
+      if (atSec != null) body.at = atSec;
       const r = await fetch("/api/snapshot", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ upload_id: uploadedId || "", url, quality: $("quality").value }),
+        body: JSON.stringify(body),
       });
       const d = await r.json();
       if (!r.ok) {
@@ -1249,8 +1501,13 @@
       }
       $("snapImg").src = d.image;
       $("snapWrap").classList.add("show");
+      snapDur = Math.max(1, Math.floor(d.duration || 60));
+      $("snapTime").max = snapDur;
+      $("snapTime").value = Math.round(d.at || 0);
+      $("snapAtVal").textContent = fmtTime(d.at || 0);
+      $("snapScrubWrap").style.display = "flex";
       updateSnapBoxes();
-      if (!silent) setStatus(`Live frame loaded (${fmtTime(d.at)})! Sliders ghuma kar exact box set karo.`);
+      if (!silent) setStatus(`Live frame loaded (${fmtTime(d.at)})! Red CAM box drag/resize karo.`);
     } catch {
       if (!silent) setStatus("Snapshot error", "err");
     } finally {
@@ -1259,6 +1516,12 @@
     }
   }
   $("snapBtn").onclick = () => grabSnapshot(false);
+  $("snapTime").oninput = e => {
+    const v = Number(e.target.value) || 0;
+    $("snapAtVal").textContent = fmtTime(v);
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => grabSnapshot(true, v), 300);
+  };
 
   $("splitStyleChips").querySelectorAll(".chip").forEach(b => {
     b.onclick = () => {
@@ -1381,39 +1644,85 @@
           el.className = "clip";
           const scoreTag = done.score ? ` · 🔥${done.score}` : "";
           const reasonTag = (done.reason && done.reason !== "Custom" && done.reason !== "Auto") ? ` · ${done.reason}` : "";
-          const editBtn = done.can_edit ? `<button class="btn-dl edit-cap-btn" type="button" style="width:100%;margin-top:6px">✏️ Edit Captions</button>` : "";
+          const metaBox = (done.title || done.hashtags) ? `
+            <div class="clip-meta-box">
+              <strong class="cm-title">${(done.title || "").replace(/</g, "&lt;")}</strong>
+              <span class="cm-tags">${(done.hashtags || "").replace(/</g, "&lt;")}</span>
+            </div>` : "";
+          const thumbBtn = done.thumb_url ? `<a class="thumb-link" href="${done.thumb_url}" download="thumb_${idx}.jpg">🖼️ Thumb</a>` : `<span></span>`;
+          const srtBtn = done.srt_url ? `<a class="srt-link" href="${done.srt_url}" download="clip_${idx}.srt">📝 SRT</a>` : `<span></span>`;
+          const copyBtn = (done.title || done.hashtags) ? `<button class="btn-dl copy-meta-btn" type="button">📋 Title</button>` : `<span></span>`;
+          const editBtn = done.can_edit ? `<button class="btn-dl edit-cap-btn" type="button" style="width:100%;margin-top:6px">✏️ Edit Captions / Trim</button>` : "";
+          const jobIdForClip = currentJobId;
           el.innerHTML = `
             <video controls preload="metadata" playsinline src="${done.url}"></video>
             <div class="clip-meta">
-              <div><strong>Clip ${idx}${scoreTag}</strong><div class="clip-sub">${done.start}→${done.end}${reasonTag} · ${done.size_mb}MB ${done.has_audio ? "🔊" : "🔇"}</div></div>
-              <a href="${done.url}" download="clip_${idx}.mp4">Save</a>
+              <div><strong>Clip ${idx}${scoreTag}</strong><div class="clip-sub"><span class="cm-range">${done.start}→${done.end}</span>${reasonTag} · <span class="cm-size">${done.size_mb}MB</span> ${done.has_audio ? "🔊" : "🔇"}</div></div>
+              <a class="vid-dl" href="${done.url}" download="clip_${idx}.mp4">Save</a>
             </div>
+            ${metaBox}
+            <div class="clip-actions">${thumbBtn}${srtBtn}${copyBtn}</div>
             ${editBtn}
             <div class="cap-edit-box">
-              <textarea placeholder="Captions yahan edit karo..."></textarea>
+              <div class="trim-row">
+                <span class="muted" style="margin:0">Trim:</span>
+                <button class="trim-nudge t-s-minus" type="button">-2s</button>
+                <input type="text" class="t-start" value="${done.start_sec ?? 0}">
+                <span class="muted" style="margin:0">→</span>
+                <input type="text" class="t-end" value="${done.end_sec ?? 30}">
+                <button class="trim-nudge t-e-plus" type="button">+2s</button>
+              </div>
+              <textarea placeholder="Captions yahan edit karo (khaali chhodo to trim sirf hoga)..."></textarea>
               <button class="btn-sec save-cap-btn" type="button" style="width:100%;margin-top:6px;padding:7px">Save &amp; Re-render (~4s)</button>
             </div>`;
           const v = el.querySelector("video"); if (v) { v.muted = false; v.volume = 1.0; }
+          const cBtn = el.querySelector(".copy-meta-btn");
+          if (cBtn) {
+            cBtn.onclick = async () => {
+              const t = el.querySelector(".cm-title")?.textContent || "";
+              const g = el.querySelector(".cm-tags")?.textContent || "";
+              try { await navigator.clipboard.writeText(`${t}\n\n${g}`); cBtn.textContent = "✓ Copied!"; setTimeout(() => cBtn.textContent = "📋 Title", 1500); }
+              catch { setStatus(`${t} ${g}`); }
+            };
+          }
           const eBtn = el.querySelector(".edit-cap-btn");
           if (eBtn) {
             const box = el.querySelector(".cap-edit-box");
             const ta = box.querySelector("textarea");
+            const tsIn = box.querySelector(".t-start");
+            const teIn = box.querySelector(".t-end");
             ta.value = done.text || "";
             eBtn.onclick = () => box.classList.toggle("show");
+            box.querySelector(".t-s-minus").onclick = () => {
+              tsIn.value = Math.max(0, (parseTime(tsIn.value) || 0) - 2).toFixed(1);
+            };
+            box.querySelector(".t-e-plus").onclick = () => {
+              teIn.value = ((parseTime(teIn.value) || 0) + 2).toFixed(1);
+            };
             box.querySelector(".save-cap-btn").onclick = async () => {
               const sb = box.querySelector(".save-cap-btn");
               sb.disabled = true; sb.textContent = "Re-rendering...";
               try {
-                const rr = await fetch(`/api/jobs/${currentJobId}/rerender/${idx}`, {
+                const rr = await fetch(`/api/jobs/${jobIdForClip}/rerender/${idx}`, {
                   method: "POST", headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ text: ta.value }),
+                  body: JSON.stringify({
+                    text: ta.value,
+                    start_sec: parseTime(tsIn.value),
+                    end_sec: parseTime(teIn.value),
+                  }),
                 });
                 const rd = await rr.json();
                 if (!rr.ok) { setStatus(rd.error || "Re-render fail", "err"); return; }
                 v.src = rd.url;
-                el.querySelector("a").href = rd.url;
+                el.querySelector(".vid-dl").href = rd.url;
+                if (rd.start && rd.end) el.querySelector(".cm-range").textContent = `${rd.start}→${rd.end}`;
+                if (rd.size_mb) el.querySelector(".cm-size").textContent = `${rd.size_mb}MB`;
+                if (rd.thumb_url && el.querySelector(".thumb-link")) el.querySelector(".thumb-link").href = rd.thumb_url;
+                if (rd.title && el.querySelector(".cm-title")) el.querySelector(".cm-title").textContent = rd.title;
+                if (rd.hashtags && el.querySelector(".cm-tags")) el.querySelector(".cm-tags").textContent = rd.hashtags;
+                if (rd.text != null) ta.value = rd.text;
                 box.classList.remove("show");
-                setStatus(`✓ Clip ${idx} updated captions ke saath re-render ho gaya!`);
+                setStatus(`✓ Clip ${idx} update & re-render ho gaya!`);
               } catch {
                 setStatus("Re-render error", "err");
               } finally {
@@ -1459,6 +1768,12 @@
       cam_x_off: camXOff,
       audio_boost: $("audioBoostOn").checked,
       hook_title: $("hookTitle").value.trim(),
+      watermark: $("wmText").value.trim(),
+      watermark_pos: $("wmPos").value,
+      watermark_opacity: Number($("wmOp").value) || 75,
+      auto_zoom: $("autoZoomOn").checked,
+      bgm_id: bgmId,
+      bgm_vol: Number($("bgmVol").value) || 14,
       script: $("script").value,
       language: $("lang").value,
       model: $("model").value,
@@ -1496,9 +1811,17 @@
   };
 
   $("cancelBtn").onclick = async () => {
-    if (!currentJobId) return;
-    $("cancelBtn").disabled = true; setStatus("Cancel ho raha hai...", "warn");
-    try { await fetch(`/api/jobs/${currentJobId}/cancel`, { method: "POST" }); } catch {}
+    const jid = currentJobId;
+    if (!jid) return;
+    $("cancelBtn").disabled = true;
+    clearInterval(pollTimer);
+    currentJobId = null;
+    setStatus("Process poora cancel ho raha hai...", "warn");
+    try { await fetch(`/api/jobs/${jid}/cancel`, { method: "POST" }); } catch {}
+    setBusy(false);
+    $("barFill").style.width = "0%"; $("pctText").textContent = "0%";
+    document.querySelectorAll(".slot-pending").forEach(el => el.remove());
+    setStatus("✓ Poora process cancel ho gaya! Ab seedha naya task chala sakte ho.", "warn");
   };
 
   async function pollOnce(id) {

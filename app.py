@@ -54,6 +54,8 @@ app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB direct upload cap
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 PIPE_LOCK = threading.Lock()
+ACTIVE_PROCS = {}
+PROCS_LOCK = threading.Lock()
 _model = None
 _model_name = None
 _model_lock = threading.Lock()
@@ -63,6 +65,7 @@ JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 CLIP_NAME_RE = re.compile(r"^clip_\d{1,3}\.mp4$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 UPLOAD_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
+BGM_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".aac"}
 
 QUALITY_PRESETS = {
     "ultra": {"height": 1440, "crf": "17", "preset": "faster", "audio_br": "256k"},
@@ -317,6 +320,50 @@ def friendly_yt_error(exc):
     return f"Video download error: {msg.splitlines()[-1][:220]}" if msg else "Video download nahi ho paya."
 
 
+def register_proc(job_id, proc):
+    if not job_id or proc is None:
+        return
+    with PROCS_LOCK:
+        ACTIVE_PROCS.setdefault(job_id, set()).add(proc)
+
+
+def unregister_proc(job_id, proc):
+    if not job_id or proc is None:
+        return
+    with PROCS_LOCK:
+        s = ACTIVE_PROCS.get(job_id)
+        if s:
+            s.discard(proc)
+            if not s:
+                ACTIVE_PROCS.pop(job_id, None)
+
+
+def kill_job_procs(job_id):
+    with PROCS_LOCK:
+        procs = list(ACTIVE_PROCS.pop(job_id, set()))
+    for p in procs:
+        try:
+            p.kill()
+        except Exception:  # noqa: BLE001
+            pass
+    for p in procs:
+        try:
+            p.wait(timeout=0.5)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def acquire_pipe_lock(job_id):
+    while True:
+        if is_cancelled(job_id):
+            return False
+        if PIPE_LOCK.acquire(timeout=0.15):
+            if is_cancelled(job_id):
+                PIPE_LOCK.release()
+                return False
+            return True
+
+
 def is_cancelled(job_id):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
@@ -325,8 +372,15 @@ def is_cancelled(job_id):
 
 def update_job(job_id, **kw):
     with JOBS_LOCK:
-        if job_id in JOBS:
-            JOBS[job_id].update(kw)
+        job = JOBS.get(job_id)
+        if not job:
+            return
+        # Never let an unwinding cancelled job overwrite "cancelled" status
+        if job.get("cancel_requested") and kw.get("status") not in (None, "cancelled"):
+            return
+        if job.get("cancel_requested") and "status" not in kw:
+            return
+        job.update(kw)
 
 
 def update_slot(job_id, idx, **kw):
@@ -624,7 +678,101 @@ def add_keyword_emoji(text):
     return f"{text} {em}" if em else text
 
 
-def build_ass(chunks, style, clip_length, script="hinglish", hook_title=""):
+def srt_time(sec):
+    sec = max(0.0, float(sec))
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = int(sec % 60)
+    ms = int(round((sec - int(sec)) * 1000))
+    if ms >= 1000:
+        s += 1
+        ms = 0
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def build_srt(words, max_words=4):
+    chunks = chunk_words(words or [], max_words=int(clamp(max_words, 1, 8)))
+    lines = []
+    for idx, ch in enumerate(chunks, 1):
+        if not ch:
+            continue
+        txt = " ".join((w.get("text") or "").strip() for w in ch).strip()
+        if not txt:
+            continue
+        s = float(ch[0].get("start", 0.0))
+        e = max(s + 0.4, float(ch[-1].get("end", s + 1.0)))
+        lines.append(f"{idx}\n{srt_time(s)} --> {srt_time(e)}\n{txt}\n")
+    return "\n".join(lines)
+
+
+def generate_clip_meta(text, hook_title="", reason=""):
+    """Generates a ready-to-paste viral Hinglish Shorts title + hashtags (zero API cost)."""
+    txt = (text or "").strip()
+    hk = (hook_title or "").strip()
+    low = txt.lower()
+    if hk:
+        title = hk[:90]
+    elif txt:
+        first = " ".join(txt.split()[:10]).rstrip(".,!?")
+        title = (first[0].upper() + first[1:]) if first else "Viral Moment"
+        if len(title) < 42 and reason and reason not in ("Custom", "Auto"):
+            title = f"{title} | {reason}"
+        if "!" not in title and "?" not in title:
+            title += " 🔥"
+        title = title[:95]
+    else:
+        title = f"Wait For This Moment ({reason}) 🔥" if reason and reason not in ("Custom", "Auto") else "Wait For This Moment 🔥"
+
+    tags = ["#shorts", "#viral", "#trending", "#ytshorts"]
+    topic_map = [
+        (("game", "gaming", "kill", "win", "jeeta", "clutch", "headshot", "match", "boss", "pubg", "bgmi", "valorant", "gta"), "#gaming"),
+        (("bhai", "yaar", "arey", "dekho", "kya", "nahi", "hai", "tha", "ho", "raha", "bhaiyo"), "#hindishorts"),
+        (("haha", "funny", "hasna", "comedy", "joke", "masti", "lol"), "#funny"),
+        (("paisa", "paise", "money", "rich", "crore", "lakh", "business"), "#money"),
+        (("fight", "maar", "blast", "aag", "khatarnak", "boom"), "#epic"),
+        (("love", "pyaar", "dil", "heart"), "#relatable"),
+        (("podcast", "story", "secret", "fact", "truth"), "#podcast"),
+    ]
+    for kws, tag in topic_map:
+        if any(k in low for k in kws) and tag not in tags:
+            tags.append(tag)
+        if len(tags) >= 8:
+            break
+    return title, " ".join(tags)
+
+
+def extract_thumbnail(clip_path, thumb_path, duration):
+    """Saves a crisp 540px JPEG thumbnail from the best mid-clip moment."""
+    try:
+        sec = clamp(float(duration or 0) * 0.35, 0.2, max(0.3, float(duration or 1.0) - 0.5))
+        cmd = [
+            "ffmpeg", "-y", "-v", "error",
+            "-ss", f"{sec:.2f}",
+            "-i", clip_path,
+            "-frames:v", "1",
+            "-vf", "scale=540:-2",
+            "-q:v", "4",
+            thumb_path,
+        ]
+        subprocess.run(cmd, capture_output=True, timeout=15, check=False)
+        return os.path.isfile(thumb_path) and os.path.getsize(thumb_path) > 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def find_bgm_file(bgm_id):
+    if not bgm_id or not JOB_ID_RE.match(bgm_id):
+        return None
+    d = os.path.join(OUT_DIR, f"bgm_{bgm_id}")
+    if not os.path.isdir(d):
+        return None
+    for p in glob.glob(os.path.join(d, "track.*")):
+        if os.path.isfile(p) and os.path.getsize(p) > 0:
+            return p
+    return None
+
+
+def build_ass(chunks, style, clip_length, script="hinglish", hook_title="", watermark="", watermark_pos="br", watermark_opacity=75):
     """
     Renders pure-transparent (NO background box) ASS captions with 6 real
     animation presets + multi-colour active-word highlighting:
@@ -706,6 +854,25 @@ def build_ass(chunks, style, clip_length, script="hinglish", hook_title=""):
             f"\\c{hk_col}\\3c&H000000&\\bord6\\fad(120,250)"
             f"\\fscx85\\fscy85\\t(0,120,\\fscx108\\fscy108)\\t(120,220,\\fscx100\\fscy100)}}"
             f"{hk_txt}"
+        )
+
+    # Optional persistent Channel Watermark / Handle overlay (no background box!)
+    wm = clean_ass_text(watermark or style.get("watermark") or "")
+    if wm:
+        op = clamp(float(watermark_opacity if watermark_opacity is not None else 75), 15.0, 100.0) / 100.0
+        alpha_hex = f"{int(round((1.0 - op) * 255)):02X}"
+        wm_pos_map = {
+            "tl": (7, 48, 86),
+            "tr": (9, 1032, 86),
+            "bl": (1, 48, 1845),
+            "br": (3, 1032, 1845),
+            "mid": (5, 540, 1080),
+        }
+        w_an, wx, wy = wm_pos_map.get((watermark_pos or "br").strip().lower(), (3, 1032, 1845))
+        lines.append(
+            f"Dialogue: 2,0:00:00.00,{ass_time(clip_length)},Default,,0,0,0,,"
+            f"{{\\an{w_an}\\pos({wx},{wy})\\fs40\\c&HFFFFFF&\\3c&H000000&\\bord3\\shad1"
+            f"\\1a&H{alpha_hex}&\\3a&H{alpha_hex}&}}{wm}"
         )
 
     prev_end = 0.0
@@ -1112,6 +1279,11 @@ def download_video(url, job_dir, quality_key, job_id):
 def download_audio_only(url, job_dir, job_id):
     """Downloads only the lightweight audio stream (~3-8 MB) for fast AI highlight analysis."""
     norm_url = normalize_yt_url(url) if is_youtube_url(url) else url.strip()
+
+    def hook(d):
+        if is_cancelled(job_id):
+            raise RuntimeError("Job cancel kar diya gaya.")
+
     opts = {
         "format": "ba[ext=m4a]/ba/b",
         "outtmpl": os.path.join(job_dir, "fast_audio.%(ext)s"),
@@ -1122,6 +1294,7 @@ def download_audio_only(url, job_dir, job_id):
         "concurrent_fragment_downloads": 4,
         "retries": 3,
         "socket_timeout": 25,
+        "progress_hooks": [hook],
     }
     js_rt = detect_js_runtimes()
     if js_rt:
@@ -1146,6 +1319,10 @@ def download_video_section(url, out_dir, name_stem, start, end, quality_key, job
     pad_s = max(0.0, float(start) - 1.5)
     pad_e = float(end) + 1.5
 
+    def hook(d):
+        if is_cancelled(job_id):
+            raise RuntimeError("Job cancel kar diya gaya.")
+
     opts = {
         "format": f"bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b",
         "merge_output_format": "mp4",
@@ -1159,6 +1336,7 @@ def download_video_section(url, out_dir, name_stem, start, end, quality_key, job
         "concurrent_fragment_downloads": 4,
         "retries": 3,
         "socket_timeout": 25,
+        "progress_hooks": [hook],
     }
     js_rt = detect_js_runtimes()
     if js_rt:
@@ -1180,7 +1358,7 @@ def download_video_section(url, out_dir, name_stem, start, end, quality_key, job
     return cand, pad_s, media
 
 
-def extract_clip_audio(src, wav_path, start, length):
+def extract_clip_audio(src, wav_path, start, length, job_id=None):
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-ss", f"{start:.3f}",
@@ -1189,7 +1367,19 @@ def extract_clip_audio(src, wav_path, start, length):
         "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
         wav_path,
     ]
-    subprocess.run(cmd, check=True, capture_output=True)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    register_proc(job_id, proc)
+    try:
+        while proc.poll() is None:
+            if job_id and is_cancelled(job_id):
+                proc.kill()
+                raise RuntimeError("Job cancel kar diya gaya.")
+            time.sleep(0.1)
+        if proc.returncode != 0:
+            err = (proc.stderr.read() or b"").decode("utf-8", errors="ignore")
+            raise RuntimeError("Audio extract failed: " + err[-200:])
+    finally:
+        unregister_proc(job_id, proc)
 
 
 def load_wav_float32(wav_path):
@@ -1307,16 +1497,30 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
         if size not in ("tiny", "base"):
             size = "tiny"
         worker = os.path.join(BASE, "transcribe_worker.py")
-        res = subprocess.run(
+        proc = subprocess.Popen(
             [os.sys.executable, worker, wav_path, size, language or "", script],
-            cwd=BASE, capture_output=True, text=True, timeout=180, check=False,
+            cwd=BASE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
-        if res.returncode == 0 and res.stdout.strip():
-            try:
-                return json.loads(res.stdout.strip())
-            except ValueError:
-                return []
-        return []
+        register_proc(job_id, proc)
+        t_start = time.time()
+        try:
+            while proc.poll() is None:
+                if is_cancelled(job_id):
+                    proc.kill()
+                    raise RuntimeError("Job cancel kar diya gaya.")
+                if time.time() - t_start > 180:
+                    proc.kill()
+                    return []
+                time.sleep(0.15)
+            out_s = proc.stdout.read() or ""
+            if proc.returncode == 0 and out_s.strip():
+                try:
+                    return json.loads(out_s.strip())
+                except ValueError:
+                    return []
+            return []
+        finally:
+            unregister_proc(job_id, proc)
 
     audio = load_wav_float32(wav_path)
     if audio.size < 1600:
@@ -1351,6 +1555,8 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
 
     words = []
     for seg in segments:
+        if is_cancelled(job_id):
+            raise RuntimeError("Job cancel kar diya gaya.")
         for w in seg.words or []:
             txt = (w.word or "").strip()
             if not txt:
@@ -1368,7 +1574,13 @@ def transcribe_clip_wav(wav_path, language, script, model_name, job_id):
     return words
 
 
-def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script, on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38, split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10, audio_boost=True, hook_title=""):
+def make_clip(
+    src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script,
+    on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=38,
+    split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10,
+    audio_boost=True, hook_title="", watermark="", watermark_pos="br", watermark_opacity=75,
+    auto_zoom=False, bgm_path=None, bgm_vol=0.14, job_id=None,
+):
     length = max(0.5, end - start)
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
@@ -1378,10 +1590,14 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
     ass_name = f"captions_{os.path.splitext(name)[0]}.ass"
     ass_path = os.path.join(job_dir, ass_name)
     hk_clean = (hook_title or style.get("hook_title") or "").strip()
-    has_subs = bool(chunks) or bool(hk_clean)
+    wm_clean = (watermark or style.get("watermark") or "").strip()
+    has_subs = bool(chunks) or bool(hk_clean) or bool(wm_clean)
     if has_subs:
         with open(ass_path, "w", encoding="utf-8-sig") as f:
-            f.write(build_ass(chunks, style, length, script=script, hook_title=hk_clean))
+            f.write(build_ass(
+                chunks, style, length, script=script, hook_title=hk_clean,
+                watermark=wm_clean, watermark_pos=watermark_pos, watermark_opacity=watermark_opacity,
+            ))
 
     # On Render Free Tier (0.1 vCPU / 512MB RAM), optimize speed & RAM heavily
     if IS_RENDER and quality_key in ("balanced", "fast"):
@@ -1391,18 +1607,31 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
     else:
         out_w, out_h, scale_flag = 1080, 1920, "lanczos"
 
+    use_bgm = bool(bgm_path and os.path.isfile(bgm_path))
     cmd = [
         "ffmpeg", "-y", "-v", "error", "-nostats",
         "-progress", "pipe:1",
         "-ss", f"{start:.3f}",
         "-i", src,
-        "-t", f"{length:.3f}",
     ]
+    if use_bgm:
+        cmd += ["-stream_loop", "-1", "-i", bgm_path]
+    cmd += ["-t", f"{length:.3f}"]
+
+    zoom_filter = ""
+    if auto_zoom and not IS_RENDER:
+        # Smooth subtle punch-in (1.00x -> 1.08x) applied BEFORE captions so text stays rock-solid
+        zoom_filter = (
+            f"scale=w='trunc(({out_w}*(1+0.08*pow(sin(t*0.7),2)))/2)*2':h=-2"
+            f":eval=frame:flags=fast_bilinear,crop={out_w}:{out_h}"
+        )
 
     sub_filter = f"subtitles=filename={ass_name}"
     if os.path.isdir(FONTS_DIR):
         rel_fonts = os.path.relpath(FONTS_DIR, job_dir).replace("\\", "/")
         sub_filter += f":fontsdir={rel_fonts}"
+
+    v_tail = ",".join(p for p in (zoom_filter, sub_filter if has_subs else "") if p)
 
     if framing == "blur":
         blur_rad = "16:3" if IS_RENDER else "25:5"
@@ -1413,10 +1642,7 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             f"[fg]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags={scale_flag}[fg2];"
             f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
-        if has_subs:
-            fc += f",{sub_filter}[vout]"
-        else:
-            fc += "[vout]"
+        fc += f",{v_tail}[vout]" if v_tail else "[vout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]"]
     elif framing == "split":
         # Viral 2-Part Split layouts (1080x1920 or 720x1280):
@@ -1509,10 +1735,7 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
                 f"{stack_in}vstack=inputs=2,"
                 f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
             )
-        if has_subs:
-            fc += f",{sub_filter}[vout]"
-        else:
-            fc += "[vout]"
+        fc += f",{v_tail}[vout]" if v_tail else "[vout]"
         cmd += ["-filter_complex", fc, "-map", "[vout]"]
     else:
         vf = (
@@ -1520,11 +1743,39 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
             f"'(iw-ow)*{fx:.3f}':(ih-oh)/2,"
             f"scale={out_w}:{out_h}:flags={scale_flag},setsar=1"
         )
-        if has_subs:
-            vf += f",{sub_filter}"
+        if v_tail:
+            vf += f",{v_tail}"
         cmd += ["-map", "0:v:0", "-vf", vf]
 
-    if has_audio:
+    a_br = "128k" if IS_RENDER else q["audio_br"]
+    if has_audio and use_bgm:
+        bv = clamp(float(bgm_vol if bgm_vol is not None else 0.14), 0.02, 0.8)
+        af_parts = ["aresample=async=1:first_pts=0"]
+        if audio_boost and not IS_RENDER:
+            af_parts.append("loudnorm=I=-14:TP=-1.5:LRA=11")
+        if length >= 1.2:
+            af_parts.append("afade=t=in:st=0:d=0.22")
+            af_parts.append(f"afade=t=out:st={max(0.1, length - 0.28):.2f}:d=0.25")
+        bgm_fc = (
+            f"[0:a:0]{','.join(af_parts)}[va];"
+            f"[1:a:0]volume={bv:.2f},aresample=48000,afade=t=in:st=0:d=0.35,"
+            f"afade=t=out:st={max(0.1, length - 0.6):.2f}:d=0.55[ba];"
+            f"[va][ba]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+        )
+        cmd += [
+            "-filter_complex", bgm_fc,
+            "-map", "[aout]",
+            "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2",
+        ]
+    elif use_bgm:
+        bv = clamp(float(bgm_vol if bgm_vol is not None else 0.14), 0.05, 0.8)
+        af_b = f"volume={bv:.2f},aresample=48000,afade=t=in:st=0:d=0.35,afade=t=out:st={max(0.1, length - 0.6):.2f}:d=0.55"
+        cmd += [
+            "-map", "1:a:0",
+            "-af", af_b,
+            "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2",
+        ]
+    elif has_audio:
         # Clean audio sync at 0.000s + optional YouTube Shorts loudness boost (-14 LUFS) & smooth fade
         af_parts = ["aresample=async=1:first_pts=0"]
         if audio_boost and not IS_RENDER:
@@ -1535,7 +1786,7 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         cmd += [
             "-map", "0:a:0",
             "-af", ",".join(af_parts),
-            "-c:a", "aac", "-b:a", ("128k" if IS_RENDER else q["audio_br"]), "-ar", "48000", "-ac", "2",
+            "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2",
         ]
     else:
         cmd += ["-an"]
@@ -1579,8 +1830,12 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, bufsize=1,
     )
+    register_proc(job_id, proc)
     try:
         for line in proc.stdout:
+            if job_id and is_cancelled(job_id):
+                proc.kill()
+                raise RuntimeError("Job cancel kar diya gaya.")
             if time.time() - t0 > 300:
                 proc.kill()
                 raise RuntimeError("Clip render timeout (5 min se zyada laga) — chhoti clip duration ya Fast quality try karo.")
@@ -1601,6 +1856,11 @@ def make_clip(src, job_dir, name, start, end, words, style, quality_key, framing
         except Exception:  # noqa: BLE001
             pass
         raise
+    finally:
+        unregister_proc(job_id, proc)
+
+    if job_id and is_cancelled(job_id):
+        raise RuntimeError("Job cancel kar diya gaya.")
 
     if ret != 0:
         tail = (stderr_out or "").strip().splitlines()[-3:]
@@ -1628,8 +1888,13 @@ def run_job(job_id, cfg):
     job_dir = os.path.join(OUT_DIR, job_id)
     os.makedirs(job_dir, exist_ok=True)
     upload_dir = None
+    locked = False
     try:
-        with PIPE_LOCK:
+        locked = acquire_pipe_lock(job_id)
+        if not locked or is_cancelled(job_id):
+            update_job(job_id, status="cancelled", progress=0, message="Job cancel kar diya gaya.")
+            return
+        if True:
             prune_old_jobs()
             if is_cancelled(job_id):
                 update_job(job_id, status="cancelled", progress=0, message="Job cancel kar diya gaya.")
@@ -1801,7 +2066,7 @@ def run_job(job_id, cfg):
                     )
                     wav_path = os.path.join(job_dir, f"audio_{i}.wav")
                     try:
-                        extract_clip_audio(clip_src, wav_path, local_s, length)
+                        extract_clip_audio(clip_src, wav_path, local_s, length, job_id=job_id)
                         words = transcribe_clip_wav(wav_path, cfg.get("language"), script, cfg.get("model"), job_id)
                     finally:
                         try:
@@ -1834,6 +2099,7 @@ def run_job(job_id, cfg):
                         message=f"Clip {_i}/{total_clips} render ho raha hai... {cpct}% ({elapsed_s}s)",
                     )
 
+                bgm_path = find_bgm_file(cfg.get("bgm_id"))
                 res_label = make_clip(
                     clip_src, job_dir, name, local_s, local_e, words,
                     cfg["style"], cfg["quality"], cfg["framing"], clip_has_audio, script,
@@ -1848,9 +2114,27 @@ def run_job(job_id, cfg):
                     cam_x_off=cfg.get("cam_x_off", 10),
                     audio_boost=bool(cfg.get("audio_boost", True)),
                     hook_title=cfg.get("hook_title", ""),
+                    watermark=cfg.get("watermark", ""),
+                    watermark_pos=cfg.get("watermark_pos", "br"),
+                    watermark_opacity=cfg.get("watermark_opacity", 75),
+                    auto_zoom=bool(cfg.get("auto_zoom", False)),
+                    bgm_path=bgm_path,
+                    bgm_vol=cfg.get("bgm_vol", 0.14),
+                    job_id=job_id,
                 )
 
-                # Save per-clip metadata so user can edit captions & re-render in ~4s!
+                out_path = os.path.join(job_dir, name)
+                thumb_name = f"thumb_{i}.jpg"
+                thumb_path = os.path.join(job_dir, thumb_name)
+                has_thumb = extract_thumbnail(out_path, thumb_path, length)
+                joined_text = " ".join(w["text"] for w in words).strip()
+                gen_title, gen_tags = generate_clip_meta(
+                    joined_text,
+                    hook_title=cfg.get("hook_title", ""),
+                    reason=meta_plan[i - 1].get("reason") or "",
+                )
+
+                # Save per-clip metadata so user can edit captions / trim / export SRT!
                 meta_file = os.path.join(job_dir, f"meta_{i}.json")
                 try:
                     with open(meta_file, "w", encoding="utf-8") as mf:
@@ -1877,13 +2161,22 @@ def run_job(job_id, cfg):
                             "cam_x_off": cfg.get("cam_x_off", 10),
                             "audio_boost": bool(cfg.get("audio_boost", True)),
                             "hook_title": cfg.get("hook_title", ""),
+                            "watermark": cfg.get("watermark", ""),
+                            "watermark_pos": cfg.get("watermark_pos", "br"),
+                            "watermark_opacity": cfg.get("watermark_opacity", 75),
+                            "auto_zoom": bool(cfg.get("auto_zoom", False)),
+                            "bgm_id": cfg.get("bgm_id") or "",
+                            "bgm_vol": cfg.get("bgm_vol", 0.14),
                             "url": cfg.get("url") or "",
                             "upload_id": cfg.get("upload_id") or "",
+                            "src_duration": float(duration or 0),
+                            "title": gen_title,
+                            "hashtags": gen_tags,
+                            "reason": meta_plan[i - 1].get("reason") or "",
                         }, mf, ensure_ascii=False)
                 except OSError:
                     pass
 
-                out_path = os.path.join(job_dir, name)
                 out_meta = probe_media(out_path)
                 size_mb = round(os.path.getsize(out_path) / (1024 * 1024), 1)
                 if IS_RENDER:
@@ -1893,13 +2186,19 @@ def run_job(job_id, cfg):
                     "name": name,
                     "start": fmt_time(s),
                     "end": fmt_time(e),
+                    "start_sec": round(float(s), 1),
+                    "end_sec": round(float(e), 1),
                     "duration": f"{int(round(length))}s",
                     "size_mb": size_mb,
                     "resolution": res_label,
                     "has_audio": bool(out_meta.get("has_audio")),
                     "score": meta_plan[i - 1].get("score"),
                     "reason": meta_plan[i - 1].get("reason") or "",
-                    "text": " ".join(w["text"] for w in words).strip(),
+                    "text": joined_text,
+                    "title": gen_title,
+                    "hashtags": gen_tags,
+                    "thumb_url": f"/outputs/{job_id}/{thumb_name}" if has_thumb else "",
+                    "srt_url": f"/api/jobs/{job_id}/srt/{i}" if words else "",
                     "can_edit": not IS_RENDER and bool(cfg.get("upload_id") or get_cached_video(cfg.get("url") or "", cfg["quality"])),
                     "url": f"/outputs/{job_id}/{name}",
                 }
@@ -1926,6 +2225,11 @@ def run_job(job_id, cfg):
         else:
             update_job(job_id, status="error", progress=0, message=str(ex) or "Kuch galat ho gaya.")
     finally:
+        if locked:
+            try:
+                PIPE_LOCK.release()
+            except RuntimeError:
+                pass
         cleanup_temp(job_dir, keep_clips=True)
         # On Render (ephemeral/512MB) delete uploads immediately; on local PC keep so user can re-edit in 0s!
         if IS_RENDER and upload_dir and os.path.isdir(upload_dir):
@@ -2164,6 +2468,12 @@ def create_job():
         "cam_x_off": cam_x_off,
         "audio_boost": bool(data.get("audio_boost", True)),
         "hook_title": (data.get("hook_title") or "").strip()[:80],
+        "watermark": (data.get("watermark") or "").strip()[:40],
+        "watermark_pos": (data.get("watermark_pos") or "br").strip().lower(),
+        "watermark_opacity": int(clamp(float(data.get("watermark_opacity", 75) or 75), 15, 100)),
+        "auto_zoom": bool(data.get("auto_zoom", False)),
+        "bgm_id": (data.get("bgm_id") or "").strip(),
+        "bgm_vol": clamp(float(data.get("bgm_vol", 14) or 14) / 100.0, 0.02, 0.8),
         "script": script,
         "model": model_name,
         "language": (data.get("language") or "").strip() or None,
@@ -2270,9 +2580,57 @@ def grab_snapshot():
     return jsonify(image=f"data:image/jpeg;base64,{b64}", width=media["width"], height=media["height"], at=round(sec, 1), duration=round(dur, 1))
 
 
+@app.route("/api/bgm", methods=["POST"])
+def upload_bgm():
+    """Uploads an optional background music track (MP3/M4A/WAV) to mix low under voice."""
+    if "file" not in request.files:
+        return jsonify(error="Koi audio file select nahi hui"), 400
+    f = request.files["file"]
+    if not f or not f.filename:
+        return jsonify(error="Koi audio file select nahi hui"), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in BGM_EXTS:
+        return jsonify(error="Sirf audio files supported hain (.mp3, .m4a, .wav, .ogg, .aac)"), 400
+    bgm_id = uuid.uuid4().hex[:12]
+    bdir = os.path.join(OUT_DIR, f"bgm_{bgm_id}")
+    os.makedirs(bdir, exist_ok=True)
+    save_path = os.path.join(bdir, f"track{ext}")
+    try:
+        f.save(save_path)
+        if os.path.getsize(save_path) == 0:
+            shutil.rmtree(bdir, ignore_errors=True)
+            return jsonify(error="Audio file khaali hai"), 400
+        return jsonify(bgm_id=bgm_id, filename=os.path.basename(f.filename))
+    except Exception as exc:  # noqa: BLE001
+        shutil.rmtree(bdir, ignore_errors=True)
+        return jsonify(error=f"BGM upload error: {exc}"), 500
+
+
+@app.route("/api/jobs/<job_id>/srt/<int:idx>")
+def download_clip_srt(job_id, idx):
+    """Exports clean .srt subtitle file for one clip."""
+    from flask import Response
+    if not JOB_ID_RE.match(job_id) or idx < 1 or idx > 20:
+        return jsonify(error="Invalid request"), 400
+    meta_file = os.path.join(OUT_DIR, job_id, f"meta_{idx}.json")
+    if not os.path.isfile(meta_file):
+        return jsonify(error="Subtitle metadata nahi mili"), 404
+    with open(meta_file, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    max_w = int((meta.get("style") or {}).get("max_words", 4))
+    srt_text = build_srt(meta.get("words") or [], max_words=max_w)
+    if not srt_text:
+        return jsonify(error="Is clip me captions nahi hain"), 404
+    return Response(
+        srt_text,
+        mimetype="application/x-subrip",
+        headers={"Content-Disposition": f'attachment; filename="clip_{idx}.srt"'},
+    )
+
+
 @app.route("/api/jobs/<job_id>/rerender/<int:idx>", methods=["POST"])
 def rerender_clip(job_id, idx):
-    """Quickly re-renders one clip with user-edited caption text (uses cached source, ~4s!)."""
+    """Quickly re-renders one clip with edited captions and/or adjusted start/end trim (~4s!)."""
     if not JOB_ID_RE.match(job_id) or idx < 1 or idx > 20:
         return jsonify(error="Invalid request"), 400
     job_dir = os.path.join(OUT_DIR, job_id)
@@ -2284,27 +2642,58 @@ def rerender_clip(job_id, idx):
 
     data = request.get_json(force=True, silent=True) or {}
     new_text = (data.get("text") or "").strip()
-    if not new_text:
-        return jsonify(error="Caption text khaali nahi ho sakta"), 400
 
     src = find_upload_file(meta.get("upload_id")) if meta.get("upload_id") else get_cached_video(meta.get("url") or "", meta.get("quality") or "high")
     if not src:
         return jsonify(error="Source video cache mein nahi hai. Nayi job banao."), 400
 
-    # Distribute edited words smoothly across the original spoken time span
-    old_words = meta.get("words") or []
-    t_start = old_words[0]["start"] if old_words else 0.1
-    t_end = old_words[-1]["end"] if old_words else max(1.0, float(meta["end"]) - float(meta["start"]) - 0.2)
-    toks = [t for t in new_text.split() if t.strip()]
-    step = max(0.08, (t_end - t_start) / max(1, len(toks)))
-    new_words = [
-        {"start": round(t_start + k * step, 3), "end": round(min(t_end + 0.3, t_start + (k + 1) * step), 3), "text": tok}
-        for k, tok in enumerate(toks)
-    ]
+    src_media = probe_media(src)
+    src_dur = float(src_media.get("duration") or meta.get("src_duration") or 0)
+    old_ls = float(meta.get("local_s", meta["start"]))
+    old_le = float(meta.get("local_e", meta["end"]))
+    old_s = float(meta["start"])
+    offset = old_s - old_ls
 
+    req_s = parse_time_sec(data.get("start_sec")) if data.get("start_sec") is not None else None
+    req_e = parse_time_sec(data.get("end_sec")) if data.get("end_sec") is not None else None
+    new_s = old_s if req_s is None else float(req_s)
+    new_e = float(meta["end"]) if req_e is None else float(req_e)
+    new_ls = max(0.0, new_s - offset)
+    new_le = new_e - offset
+    if src_dur > 2.0:
+        new_ls = clamp(new_ls, 0.0, src_dur - 2.0)
+        new_le = clamp(new_le, new_ls + 2.0, src_dur)
+    else:
+        new_le = max(new_ls + 2.0, new_le)
+    new_s = new_ls + offset
+    new_e = new_le + offset
+    new_len = max(2.0, new_le - new_ls)
+
+    old_words = meta.get("words") or []
+    if new_text:
+        t_start = old_words[0]["start"] if old_words else 0.1
+        t_end = min(new_len - 0.1, old_words[-1]["end"]) if old_words else max(1.0, new_len - 0.2)
+        if t_end <= t_start:
+            t_start, t_end = 0.1, max(1.0, new_len - 0.2)
+        toks = [t for t in new_text.split() if t.strip()]
+        step = max(0.08, (t_end - t_start) / max(1, len(toks)))
+        new_words = [
+            {"start": round(t_start + k * step, 3), "end": round(min(new_len, t_start + (k + 1) * step), 3), "text": tok}
+            for k, tok in enumerate(toks)
+        ]
+    else:
+        # Keep existing words shifted by trim delta if text wasn't changed
+        delta = new_ls - old_ls
+        new_words = [
+            {"start": round(max(0.0, w["start"] - delta), 3), "end": round(min(new_len, w["end"] - delta), 3), "text": w["text"]}
+            for w in old_words if (w["end"] - delta) > 0.05 and (w["start"] - delta) < new_len
+        ]
+
+    wm_text = data.get("watermark") if data.get("watermark") is not None else meta.get("watermark", "")
+    bgm_path = find_bgm_file(meta.get("bgm_id"))
     with PIPE_LOCK:
         make_clip(
-            src, job_dir, meta["name"], meta["local_s"], meta["local_e"], new_words,
+            src, job_dir, meta["name"], new_ls, new_le, new_words,
             meta["style"], meta["quality"], meta["framing"], bool(meta.get("clip_has_audio")), meta["script"],
             crop_x=meta.get("crop_x", 50), cam_pos=meta.get("cam_pos", "bl"),
             cam_layout=meta.get("cam_layout", "bottom"), cam_ratio=meta.get("cam_ratio", 38),
@@ -2312,16 +2701,43 @@ def rerender_clip(job_id, idx):
             cam_h_pct=meta.get("cam_h_pct", 40), cam_x_off=meta.get("cam_x_off", 10),
             audio_boost=bool(meta.get("audio_boost", True)),
             hook_title=meta.get("hook_title", ""),
+            watermark=str(wm_text or "").strip()[:40],
+            watermark_pos=meta.get("watermark_pos", "br"),
+            watermark_opacity=meta.get("watermark_opacity", 75),
+            auto_zoom=bool(meta.get("auto_zoom", False)),
+            bgm_path=bgm_path,
+            bgm_vol=meta.get("bgm_vol", 0.14),
         )
+
+    joined_text = " ".join(w["text"] for w in new_words).strip()
+    gen_title, gen_tags = generate_clip_meta(joined_text, hook_title=meta.get("hook_title", ""), reason=meta.get("reason", ""))
+    out_path = os.path.join(job_dir, meta["name"])
+    thumb_name = f"thumb_{idx}.jpg"
+    has_thumb = extract_thumbnail(out_path, os.path.join(job_dir, thumb_name), new_len)
+
     meta["words"] = new_words
+    meta["start"] = new_s
+    meta["end"] = new_e
+    meta["local_s"] = new_ls
+    meta["local_e"] = new_le
+    meta["watermark"] = str(wm_text or "").strip()[:40]
+    meta["title"] = gen_title
+    meta["hashtags"] = gen_tags
     with open(meta_file, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False)
     bust = int(time.time())
-    out_path = os.path.join(job_dir, meta["name"])
     return jsonify(
         ok=True,
         url=f"/outputs/{job_id}/{meta['name']}?v={bust}",
-        text=" ".join(toks),
+        thumb_url=(f"/outputs/{job_id}/{thumb_name}?v={bust}" if has_thumb else ""),
+        srt_url=(f"/api/jobs/{job_id}/srt/{idx}" if new_words else ""),
+        text=joined_text,
+        title=gen_title,
+        hashtags=gen_tags,
+        start=fmt_time(new_s),
+        end=fmt_time(new_e),
+        start_sec=round(new_s, 1),
+        end_sec=round(new_e, 1),
         size_mb=round(os.path.getsize(out_path) / (1024 * 1024), 1),
     )
 
@@ -2393,9 +2809,14 @@ def cancel_job(job_id):
         if not job:
             return jsonify(error="Job nahi mila"), 404
         job["cancel_requested"] = True
-        if job["status"] == "queued":
-            job["status"] = "cancelled"
-            job["message"] = "Job cancel kar diya gaya."
+        job["status"] = "cancelled"
+        job["progress"] = 0
+        job["message"] = "Process poora cancel ho gaya."
+        for slot in job.get("slots", []):
+            if slot.get("status") not in ("done",):
+                slot["status"] = "cancelled"
+    # Immediately kill active ffmpeg / Whisper child processes so lock frees in milliseconds!
+    kill_job_procs(job_id)
     return jsonify(ok=True)
 
 
@@ -2404,8 +2825,13 @@ def run_download_only(job_id, url, quality_key, fmt_type="mp4"):
     job_dir = os.path.join(OUT_DIR, job_id)
     os.makedirs(job_dir, exist_ok=True)
     norm_url = normalize_yt_url(url)
+    locked = False
     try:
-        with PIPE_LOCK:
+        locked = acquire_pipe_lock(job_id)
+        if not locked or is_cancelled(job_id):
+            update_job(job_id, status="cancelled", progress=0, message="Process poora cancel ho gaya.")
+            return
+        if True:
             prune_old_jobs()
             update_job(job_id, status="downloading", progress=5, message="Download start ho raha hai...")
 
@@ -2503,7 +2929,16 @@ def run_download_only(job_id, url, quality_key, fmt_type="mp4"):
             )
     except Exception as exc:  # noqa: BLE001
         shutil.rmtree(job_dir, ignore_errors=True)
-        update_job(job_id, status="error", progress=0, message=friendly_yt_error(exc))
+        if is_cancelled(job_id):
+            update_job(job_id, status="cancelled", progress=0, message="Process poora cancel ho gaya.")
+        else:
+            update_job(job_id, status="error", progress=0, message=friendly_yt_error(exc))
+    finally:
+        if locked:
+            try:
+                PIPE_LOCK.release()
+            except RuntimeError:
+                pass
 
 
 @app.route("/api/download", methods=["POST"])

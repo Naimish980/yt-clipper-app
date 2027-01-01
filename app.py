@@ -66,6 +66,7 @@ CLIP_NAME_RE = re.compile(r"^clip_\d{1,3}\.mp4$")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 UPLOAD_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
 BGM_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".aac"}
+LOGO_EXTS = {".png", ".webp", ".jpg", ".jpeg"}
 
 QUALITY_PRESETS = {
     "ultra": {"height": 1440, "crf": "17", "preset": "faster", "audio_br": "256k"},
@@ -770,6 +771,166 @@ def find_bgm_file(bgm_id):
         if os.path.isfile(p) and os.path.getsize(p) > 0:
             return p
     return None
+
+
+def find_logo_file(logo_id):
+    if not logo_id or not JOB_ID_RE.match(logo_id):
+        return None
+    d = os.path.join(OUT_DIR, f"logo_{logo_id}")
+    if not os.path.isdir(d):
+        return None
+    for p in glob.glob(os.path.join(d, "logo.*")):
+        if os.path.isfile(p) and os.path.getsize(p) > 0:
+            return p
+    return None
+
+
+def ensure_hook_sfx():
+    """Synthesizes a crisp, copyright-free 0.42s viral whoosh+pop hook SFX WAV once."""
+    import math
+    import struct
+    sfx_path = os.path.join(OUT_DIR, "_sfx_hook.wav")
+    if os.path.isfile(sfx_path) and os.path.getsize(sfx_path) > 1000:
+        return sfx_path
+    sr = 48000
+    dur = 0.42
+    n = int(sr * dur)
+    rng_state = 1234567
+    samples = []
+    for i in range(n):
+        t = i / sr
+        # Simple deterministic pseudo-noise for smooth air whoosh
+        rng_state = (rng_state * 1103515245 + 12345) & 0x7FFFFFFF
+        noise = (rng_state / 0x7FFFFFFF) * 2.0 - 1.0
+        env_w = math.sin(math.pi * min(1.0, t / dur)) ** 1.6
+        # Rising soft pop at 0.08s
+        pop_t = max(0.0, t - 0.08)
+        pop = math.sin(2.0 * math.pi * (140 + 420 * math.exp(-pop_t * 28)) * pop_t) * math.exp(-pop_t * 22) * (1.0 if t >= 0.08 else 0.0)
+        val = (noise * 0.22 * env_w + pop * 0.52)
+        samples.append(int(clamp(val, -1.0, 1.0) * 32767))
+    try:
+        with wave.open(sfx_path, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(struct.pack("<" + "h" * len(samples), *samples))
+        return sfx_path
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def detect_speech_segments(src, start, length, noise_db=-30, min_sil=0.65):
+    """Detects non-silent speech segments inside [start, start+length] using ffmpeg silencedetect."""
+    cmd = [
+        "ffmpeg", "-v", "info",
+        "-ss", f"{start:.3f}",
+        "-i", src,
+        "-t", f"{length:.3f}",
+        "-vn", "-af", f"silencedetect=n={noise_db}dB:d={min_sil}",
+        "-f", "null", "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=25, check=False)
+    stderr = res.stderr or ""
+    silences = []
+    cur_s = None
+    for line in stderr.splitlines():
+        if "silence_start:" in line:
+            try:
+                cur_s = float(line.split("silence_start:", 1)[1].strip().split()[0])
+            except ValueError:
+                cur_s = None
+        elif "silence_end:" in line and cur_s is not None:
+            try:
+                cur_e = float(line.split("silence_end:", 1)[1].strip().split()[0])
+                silences.append((max(0.0, cur_s), min(length, cur_e)))
+            except ValueError:
+                pass
+            cur_s = None
+    if cur_s is not None and cur_s < length:
+        silences.append((max(0.0, cur_s), length))
+    if not silences:
+        return [(0.0, length)]
+    # Keep tiny 0.08s breathing pad around speech edges
+    pad = 0.08
+    keep = []
+    cursor = 0.0
+    for ss, se in silences:
+        if ss - cursor > 0.25:
+            keep.append((max(0.0, cursor - (pad if cursor > 0 else 0.0)), min(length, ss + pad)))
+        cursor = se
+    if length - cursor > 0.25:
+        keep.append((max(0.0, cursor - pad), length))
+    # Merge overlapping kept ranges
+    merged = []
+    for a, b in keep:
+        if merged and a <= merged[-1][1] + 0.05:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((round(a, 3), round(b, 3)))
+    return merged
+
+
+def apply_jump_cuts(src, job_dir, stem, start, length, words, has_audio, job_id=None):
+    """Removes boring silence pauses and remaps Whisper word timestamps cleanly. Returns (new_src, new_len, new_words, cut_saved)."""
+    if not has_audio or length < 5.0:
+        return src, start, length, words, 0.0
+    segs = detect_speech_segments(src, start, length)
+    kept_total = sum(b - a for a, b in segs)
+    saved = length - kept_total
+    # Only apply if there is meaningful dead air (>= 1.2s) and we still keep >= 35% of the clip
+    if len(segs) < 1 or saved < 1.2 or kept_total < max(2.0, length * 0.35):
+        return src, start, length, words, 0.0
+
+    fc_parts = []
+    concat_in = []
+    for k, (a, b) in enumerate(segs):
+        fc_parts.append(f"[0:v:0]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{k}]")
+        fc_parts.append(f"[0:a:0]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
+        concat_in.append(f"[v{k}][a{k}]")
+    fc = ";".join(fc_parts) + ";" + "".join(concat_in) + f"concat=n={len(segs)}:v=1:a=1[vout][aout]"
+    out_jc = os.path.join(job_dir, f"jc_{stem}.mp4")
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-ss", f"{start:.3f}",
+        "-i", src,
+        "-t", f"{length:.3f}",
+        "-filter_complex", fc,
+        "-map", "[vout]", "-map", "[aout]",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        out_jc,
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    register_proc(job_id, proc)
+    try:
+        while proc.poll() is None:
+            if job_id and is_cancelled(job_id):
+                proc.kill()
+                raise RuntimeError("Job cancel kar diya gaya.")
+            time.sleep(0.1)
+    finally:
+        unregister_proc(job_id, proc)
+    if proc.returncode != 0 or not os.path.isfile(out_jc) or os.path.getsize(out_jc) < 1000:
+        return src, start, length, words, 0.0
+
+    # Remap word timestamps into the compacted jump-cut timeline
+    new_words = []
+    acc = 0.0
+    seg_map = []
+    for a, b in segs:
+        seg_map.append((a, b, acc))
+        acc += (b - a)
+    for w in words or []:
+        ws = float(w.get("start", 0.0))
+        we = float(w.get("end", ws + 0.2))
+        mid = (ws + we) / 2.0
+        for a, b, off in seg_map:
+            if a - 0.15 <= mid <= b + 0.15:
+                ns = max(0.0, off + max(0.0, ws - a))
+                ne = max(ns + 0.08, off + min(b - a, max(0.08, we - a)))
+                new_words.append({"start": round(ns, 3), "end": round(ne, 3), "text": w["text"]})
+                break
+    return out_jc, 0.0, acc, new_words, round(saved, 1)
 
 
 def build_ass(chunks, style, clip_length, script="hinglish", hook_title="", watermark="", watermark_pos="br", watermark_opacity=75):
@@ -1580,8 +1741,15 @@ def make_clip(
     split_style="full_cam", cam_w_pct=28, cam_h_pct=40, cam_x_off=10,
     audio_boost=True, hook_title="", watermark="", watermark_pos="br", watermark_opacity=75,
     auto_zoom=False, bgm_path=None, bgm_vol=0.14, job_id=None,
+    progress_bar=False, progress_bar_color="#ffd60a", logo_path=None, logo_pos="tr",
+    hook_sfx=False, jump_cut=False,
 ):
     length = max(0.5, end - start)
+    cut_saved = 0.0
+    if jump_cut and not IS_RENDER and has_audio and length >= 5.0:
+        src, start, length, words, cut_saved = apply_jump_cuts(
+            src, job_dir, os.path.splitext(name)[0], start, length, words, has_audio, job_id=job_id
+        )
     q = QUALITY_PRESETS.get(quality_key, QUALITY_PRESETS["high"])
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
     fx = clamp(float(crop_x if crop_x is not None else 50), 0.0, 100.0) / 100.0
@@ -1607,15 +1775,31 @@ def make_clip(
     else:
         out_w, out_h, scale_flag = 1080, 1920, "lanczos"
 
+    use_logo = bool(logo_path and os.path.isfile(logo_path))
     use_bgm = bool(bgm_path and os.path.isfile(bgm_path))
+    sfx_path = ensure_hook_sfx() if hook_sfx else None
+    use_sfx = bool(sfx_path and os.path.isfile(sfx_path))
+
     cmd = [
         "ffmpeg", "-y", "-v", "error", "-nostats",
         "-progress", "pipe:1",
         "-ss", f"{start:.3f}",
         "-i", src,
     ]
+    in_idx = 1
+    logo_idx = bgm_idx = sfx_idx = None
+    if use_logo:
+        cmd += ["-i", logo_path]
+        logo_idx = in_idx
+        in_idx += 1
     if use_bgm:
         cmd += ["-stream_loop", "-1", "-i", bgm_path]
+        bgm_idx = in_idx
+        in_idx += 1
+    if use_sfx:
+        cmd += ["-i", sfx_path]
+        sfx_idx = in_idx
+        in_idx += 1
     cmd += ["-t", f"{length:.3f}"]
 
     zoom_filter = ""
@@ -1633,17 +1817,46 @@ def make_clip(
 
     v_tail = ",".join(p for p in (zoom_filter, sub_filter if has_subs else "") if p)
 
+    # Extra graph overlays (logo PNG + animated retention progress bar)
+    pbar_col = (progress_bar_color or "#ffd60a").strip()
+    if not HEX_RE.match(pbar_col):
+        pbar_col = "#ffd60a"
+
+    def _finish_v_graph(base_fc):
+        cur_label = "vbase"
+        out_fc = base_fc + (f",{v_tail}[{cur_label}]" if v_tail else f"[{cur_label}]")
+        if use_logo and logo_idx is not None:
+            lpos_map = {
+                "tl": "36:60",
+                "tr": "W-w-36:60",
+                "bl": "36:H-h-90",
+                "br": "W-w-36:H-h-90",
+            }
+            lxy = lpos_map.get((logo_pos or "tr").strip().lower(), "W-w-36:60")
+            lw = max(84, int(out_w * 0.13))
+            out_fc += f";[{logo_idx}:v:0]scale={lw}:-2[lg];[{cur_label}][lg]overlay={lxy}[vlg]"
+            cur_label = "vlg"
+        if progress_bar:
+            bh = 10 if out_w >= 1000 else 8
+            out_fc += (
+                f";color=c={pbar_col}:s={out_w}x{bh}:d={length:.3f}[pb]"
+                f";[{cur_label}][pb]overlay=x='min(0,-w+w*t/{length:.3f})':y=H-{bh}:shortest=1[vout]"
+            )
+            cur_label = "vout"
+        if cur_label != "vout":
+            out_fc += f";[{cur_label}]null[vout]"
+        return out_fc
+
+    v_fc = ""
     if framing == "blur":
         blur_rad = "16:3" if IS_RENDER else "25:5"
-        fc = (
+        v_fc = _finish_v_graph(
             f"[0:v:0]split=2[bg][fg];"
             f"[bg]scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
             f"crop={out_w}:{out_h},boxblur={blur_rad},eq=brightness=-0.12[bg2];"
             f"[fg]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags={scale_flag}[fg2];"
             f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
-        fc += f",{v_tail}[vout]" if v_tail else "[vout]"
-        cmd += ["-filter_complex", fc, "-map", "[vout]"]
     elif framing == "split":
         # Viral 2-Part Split layouts (1080x1920 or 720x1280):
         #   - "corner"   : PURE GAME ONLY (webcam cropped OUT!) + zoomed Facecam corner (NO duplicate cam!)
@@ -1735,59 +1948,51 @@ def make_clip(
                 f"{stack_in}vstack=inputs=2,"
                 f"drawbox=x=0:y={max(0, seam_y - 3)}:w={out_w}:h=6:color=black@0.9:t=fill,setsar=1"
             )
-        fc += f",{v_tail}[vout]" if v_tail else "[vout]"
-        cmd += ["-filter_complex", fc, "-map", "[vout]"]
+        v_fc = _finish_v_graph(fc)
     else:
-        vf = (
-            f"crop='min(iw,trunc(ih*9/16/2)*2)':'min(ih,trunc(iw*16/9/2)*2)':"
+        v_fc = _finish_v_graph(
+            f"[0:v:0]crop='min(iw,trunc(ih*9/16/2)*2)':'min(ih,trunc(iw*16/9/2)*2)':"
             f"'(iw-ow)*{fx:.3f}':(ih-oh)/2,"
             f"scale={out_w}:{out_h}:flags={scale_flag},setsar=1"
         )
-        if v_tail:
-            vf += f",{v_tail}"
-        cmd += ["-map", "0:v:0", "-vf", vf]
 
     a_br = "128k" if IS_RENDER else q["audio_br"]
-    if has_audio and use_bgm:
+    a_fc = ""
+    a_map = None
+    a_streams = []
+    if has_audio:
+        af_parts = ["aresample=async=1:first_pts=0"]
+        if audio_boost and not IS_RENDER:
+            af_parts.append("loudnorm=I=-14:TP=-1.5:LRA=11")
+        if length >= 1.2:
+            af_parts.append("afade=t=in:st=0:d=0.22")
+            af_parts.append(f"afade=t=out:st={max(0.1, length - 0.28):.2f}:d=0.25")
+        a_fc += f"[0:a:0]{','.join(af_parts)}[va];"
+        a_streams.append("[va]")
+    if use_bgm and bgm_idx is not None:
         bv = clamp(float(bgm_vol if bgm_vol is not None else 0.14), 0.02, 0.8)
-        af_parts = ["aresample=async=1:first_pts=0"]
-        if audio_boost and not IS_RENDER:
-            af_parts.append("loudnorm=I=-14:TP=-1.5:LRA=11")
-        if length >= 1.2:
-            af_parts.append("afade=t=in:st=0:d=0.22")
-            af_parts.append(f"afade=t=out:st={max(0.1, length - 0.28):.2f}:d=0.25")
-        bgm_fc = (
-            f"[0:a:0]{','.join(af_parts)}[va];"
-            f"[1:a:0]volume={bv:.2f},aresample=48000,afade=t=in:st=0:d=0.35,"
+        a_fc += (
+            f"[{bgm_idx}:a:0]volume={bv:.2f},aresample=48000,afade=t=in:st=0:d=0.35,"
             f"afade=t=out:st={max(0.1, length - 0.6):.2f}:d=0.55[ba];"
-            f"[va][ba]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
         )
-        cmd += [
-            "-filter_complex", bgm_fc,
-            "-map", "[aout]",
-            "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2",
-        ]
-    elif use_bgm:
-        bv = clamp(float(bgm_vol if bgm_vol is not None else 0.14), 0.05, 0.8)
-        af_b = f"volume={bv:.2f},aresample=48000,afade=t=in:st=0:d=0.35,afade=t=out:st={max(0.1, length - 0.6):.2f}:d=0.55"
-        cmd += [
-            "-map", "1:a:0",
-            "-af", af_b,
-            "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2",
-        ]
-    elif has_audio:
-        # Clean audio sync at 0.000s + optional YouTube Shorts loudness boost (-14 LUFS) & smooth fade
-        af_parts = ["aresample=async=1:first_pts=0"]
-        if audio_boost and not IS_RENDER:
-            af_parts.append("loudnorm=I=-14:TP=-1.5:LRA=11")
-        if length >= 1.2:
-            af_parts.append("afade=t=in:st=0:d=0.22")
-            af_parts.append(f"afade=t=out:st={max(0.1, length - 0.28):.2f}:d=0.25")
-        cmd += [
-            "-map", "0:a:0",
-            "-af", ",".join(af_parts),
-            "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2",
-        ]
+        a_streams.append("[ba]")
+    if use_sfx and sfx_idx is not None:
+        a_fc += f"[{sfx_idx}:a:0]volume=0.45,aresample=48000,apad=whole_dur={length:.3f}[sa];"
+        a_streams.append("[sa]")
+
+    if len(a_streams) > 1:
+        a_fc += f"{''.join(a_streams)}amix=inputs={len(a_streams)}:duration=first:dropout_transition=2:normalize=0[aout]"
+        a_map = "[aout]"
+    elif len(a_streams) == 1:
+        a_fc = a_fc.rstrip(";")
+        a_map = a_streams[0]
+    else:
+        a_fc = ""
+
+    fc_all = ";".join(p for p in (v_fc, a_fc) if p)
+    cmd += ["-filter_complex", fc_all, "-map", "[vout]"]
+    if a_map:
+        cmd += ["-map", a_map, "-c:a", "aac", "-b:a", a_br, "-ar", "48000", "-ac", "2"]
     else:
         cmd += ["-an"]
 
@@ -2100,6 +2305,9 @@ def run_job(job_id, cfg):
                     )
 
                 bgm_path = find_bgm_file(cfg.get("bgm_id"))
+                logo_path = find_logo_file(cfg.get("logo_id"))
+                base_hook = (cfg.get("hook_title") or "").strip()
+                eff_hook = (f"PART {i} · {base_hook}" if base_hook else f"PART {i}") if cfg.get("auto_parts") else base_hook
                 res_label = make_clip(
                     clip_src, job_dir, name, local_s, local_e, words,
                     cfg["style"], cfg["quality"], cfg["framing"], clip_has_audio, script,
@@ -2113,7 +2321,7 @@ def run_job(job_id, cfg):
                     cam_h_pct=cfg.get("cam_h_pct", 40),
                     cam_x_off=cfg.get("cam_x_off", 10),
                     audio_boost=bool(cfg.get("audio_boost", True)),
-                    hook_title=cfg.get("hook_title", ""),
+                    hook_title=eff_hook,
                     watermark=cfg.get("watermark", ""),
                     watermark_pos=cfg.get("watermark_pos", "br"),
                     watermark_opacity=cfg.get("watermark_opacity", 75),
@@ -2121,6 +2329,12 @@ def run_job(job_id, cfg):
                     bgm_path=bgm_path,
                     bgm_vol=cfg.get("bgm_vol", 0.14),
                     job_id=job_id,
+                    progress_bar=bool(cfg.get("progress_bar", False)),
+                    progress_bar_color=cfg.get("progress_bar_color", "#ffd60a"),
+                    logo_path=logo_path,
+                    logo_pos=cfg.get("logo_pos", "tr"),
+                    hook_sfx=bool(cfg.get("hook_sfx", False)),
+                    jump_cut=bool(cfg.get("jump_cut", False)),
                 )
 
                 out_path = os.path.join(job_dir, name)
@@ -2130,11 +2344,11 @@ def run_job(job_id, cfg):
                 joined_text = " ".join(w["text"] for w in words).strip()
                 gen_title, gen_tags = generate_clip_meta(
                     joined_text,
-                    hook_title=cfg.get("hook_title", ""),
+                    hook_title=eff_hook,
                     reason=meta_plan[i - 1].get("reason") or "",
                 )
 
-                # Save per-clip metadata so user can edit captions / trim / export SRT!
+                # Save per-clip metadata so user can edit captions / trim / re-style / export SRT!
                 meta_file = os.path.join(job_dir, f"meta_{i}.json")
                 try:
                     with open(meta_file, "w", encoding="utf-8") as mf:
@@ -2160,11 +2374,17 @@ def run_job(job_id, cfg):
                             "cam_h_pct": cfg.get("cam_h_pct", 40),
                             "cam_x_off": cfg.get("cam_x_off", 10),
                             "audio_boost": bool(cfg.get("audio_boost", True)),
-                            "hook_title": cfg.get("hook_title", ""),
+                            "hook_title": eff_hook,
                             "watermark": cfg.get("watermark", ""),
                             "watermark_pos": cfg.get("watermark_pos", "br"),
                             "watermark_opacity": cfg.get("watermark_opacity", 75),
                             "auto_zoom": bool(cfg.get("auto_zoom", False)),
+                            "progress_bar": bool(cfg.get("progress_bar", False)),
+                            "progress_bar_color": cfg.get("progress_bar_color", "#ffd60a"),
+                            "logo_id": cfg.get("logo_id") or "",
+                            "logo_pos": cfg.get("logo_pos", "tr"),
+                            "hook_sfx": bool(cfg.get("hook_sfx", False)),
+                            "jump_cut": bool(cfg.get("jump_cut", False)),
                             "bgm_id": cfg.get("bgm_id") or "",
                             "bgm_vol": cfg.get("bgm_vol", 0.14),
                             "url": cfg.get("url") or "",
@@ -2472,6 +2692,13 @@ def create_job():
         "watermark_pos": (data.get("watermark_pos") or "br").strip().lower(),
         "watermark_opacity": int(clamp(float(data.get("watermark_opacity", 75) or 75), 15, 100)),
         "auto_zoom": bool(data.get("auto_zoom", False)),
+        "progress_bar": bool(data.get("progress_bar", False)),
+        "progress_bar_color": (data.get("progress_bar_color") or "#ffd60a").strip(),
+        "logo_id": (data.get("logo_id") or "").strip(),
+        "logo_pos": (data.get("logo_pos") or "tr").strip().lower(),
+        "hook_sfx": bool(data.get("hook_sfx", False)),
+        "auto_parts": bool(data.get("auto_parts", False)),
+        "jump_cut": bool(data.get("jump_cut", False)),
         "bgm_id": (data.get("bgm_id") or "").strip(),
         "bgm_vol": clamp(float(data.get("bgm_vol", 14) or 14) / 100.0, 0.02, 0.8),
         "script": script,
@@ -2578,6 +2805,128 @@ def grab_snapshot():
         return jsonify(error="Frame extract nahi ho paya"), 500
     b64 = base64.b64encode(res.stdout).decode("ascii")
     return jsonify(image=f"data:image/jpeg;base64,{b64}", width=media["width"], height=media["height"], at=round(sec, 1), duration=round(dur, 1))
+
+
+@app.route("/api/logo", methods=["POST"])
+def upload_logo():
+    """Uploads an optional transparent PNG/WebP channel logo to burn in a corner."""
+    if "file" not in request.files:
+        return jsonify(error="Koi logo file select nahi hui"), 400
+    f = request.files["file"]
+    if not f or not f.filename:
+        return jsonify(error="Koi logo file select nahi hui"), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in LOGO_EXTS:
+        return jsonify(error="Sirf image files supported hain (.png, .webp, .jpg)"), 400
+    logo_id = uuid.uuid4().hex[:12]
+    ldir = os.path.join(OUT_DIR, f"logo_{logo_id}")
+    os.makedirs(ldir, exist_ok=True)
+    save_path = os.path.join(ldir, f"logo{ext}")
+    try:
+        f.save(save_path)
+        if os.path.getsize(save_path) == 0:
+            shutil.rmtree(ldir, ignore_errors=True)
+            return jsonify(error="Logo file khaali hai"), 400
+        return jsonify(logo_id=logo_id, filename=os.path.basename(f.filename))
+    except Exception as exc:  # noqa: BLE001
+        shutil.rmtree(ldir, ignore_errors=True)
+        return jsonify(error=f"Logo upload error: {exc}"), 500
+
+
+@app.route("/api/waveform", methods=["POST"])
+def get_waveform():
+    """Returns ~80 normalized audio loudness bars so user can click hype peaks directly."""
+    data = request.get_json(force=True, silent=True) or {}
+    upload_id = (data.get("upload_id") or "").strip()
+    url = (data.get("url") or "").strip()
+    quality = (data.get("quality") or "high").strip().lower()
+    src = find_upload_file(upload_id) if upload_id else get_cached_video(url, quality)
+    if not src:
+        return jsonify(error="Peak graph ke liye pehle video upload karo!"), 400
+    media = probe_media(src)
+    dur = float(media.get("duration") or 0)
+    if dur <= 0 or not media.get("has_audio"):
+        return jsonify(error="Video me audio stream nahi mili"), 400
+    cmd = [
+        "ffmpeg", "-v", "error",
+        "-i", src,
+        "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1",
+    ]
+    res = subprocess.run(cmd, capture_output=True, timeout=25, check=False)
+    if res.returncode != 0 or not res.stdout:
+        return jsonify(error="Audio waveform scan nahi ho paya"), 500
+    arr = np.frombuffer(res.stdout, dtype=np.int16).astype(np.float32)
+    n_bins = 80
+    if arr.size < n_bins:
+        return jsonify(error="Audio bahut chhoti hai"), 400
+    chunk_sz = arr.size // n_bins
+    trimmed = arr[:chunk_sz * n_bins].reshape(n_bins, chunk_sz)
+    rms = np.sqrt(np.mean(trimmed ** 2, axis=1))
+    mx = float(np.max(rms)) or 1.0
+    bars = [int(clamp(round((float(v) / mx) * 100), 4, 100)) for v in rms]
+    return jsonify(bars=bars, duration=round(dur, 1))
+
+
+@app.route("/api/preview9x16", methods=["POST"])
+def preview_9x16():
+    """Renders 1 exact 9:16 JPEG snapshot with current split + watermark + logo + progress bar + font/captions."""
+    import base64
+    import tempfile
+    data = request.get_json(force=True, silent=True) or {}
+    upload_id = (data.get("upload_id") or "").strip()
+    url = (data.get("url") or "").strip()
+    quality = (data.get("quality") or "high").strip().lower()
+    src = find_upload_file(upload_id) if upload_id else get_cached_video(url, quality)
+    if not src:
+        return jsonify(error="9:16 exact preview ke liye pehle video upload karo!"), 400
+    media = probe_media(src)
+    dur = float(media.get("duration") or 0)
+    if dur <= 0:
+        return jsonify(error="Video duration read nahi hui"), 400
+    req_at = parse_time_sec(data.get("at")) if data.get("at") is not None else None
+    sec = clamp(req_at if req_at is not None else min(max(1.0, dur * 0.15), max(0.5, dur - 1.0)), 0.0, max(0.1, dur - 1.2))
+    style = data.get("style") or {}
+    style["bg"] = "none"
+    script = (data.get("script") or "hinglish").strip().lower()
+    sample_words = (
+        [{"start": 0.0, "end": 0.4, "text": "bhai"}, {"start": 0.4, "end": 0.9, "text": "ye"}, {"start": 0.9, "end": 1.6, "text": "aag"}, {"start": 1.6, "end": 2.2, "text": "hai!"}]
+        if script != "english"
+        else [{"start": 0.0, "end": 0.4, "text": "Wait"}, {"start": 0.4, "end": 0.9, "text": "for"}, {"start": 0.9, "end": 1.6, "text": "this"}, {"start": 1.6, "end": 2.2, "text": "moment!"}]
+    )
+    tmp_dir = tempfile.mkdtemp(prefix="prev916_")
+    try:
+        logo_path = find_logo_file((data.get("logo_id") or "").strip())
+        hk = (data.get("hook_title") or "").strip()
+        if data.get("auto_parts"):
+            hk = f"PART 1 · {hk}" if hk else "PART 1"
+        make_clip(
+            src, tmp_dir, "prev.mp4", sec, sec + 1.1, sample_words,
+            style, "fast", (data.get("framing") or "split"), False, script,
+            crop_x=data.get("crop_x", 50), cam_pos=data.get("cam_pos", "bl"),
+            cam_layout=data.get("cam_layout", "bottom"), cam_ratio=data.get("cam_ratio", 38),
+            split_style=data.get("split_style", "full_cam"), cam_w_pct=data.get("cam_w_pct", 28),
+            cam_h_pct=data.get("cam_h_pct", 40), cam_x_off=data.get("cam_x_off", 10),
+            audio_boost=False, hook_title=hk,
+            watermark=(data.get("watermark") or "").strip()[:40],
+            watermark_pos=data.get("watermark_pos", "br"),
+            watermark_opacity=data.get("watermark_opacity", 75),
+            auto_zoom=False, bgm_path=None,
+            progress_bar=bool(data.get("progress_bar", False)),
+            progress_bar_color=data.get("progress_bar_color", "#ffd60a"),
+            logo_path=logo_path, logo_pos=data.get("logo_pos", "tr"),
+            hook_sfx=False, jump_cut=False,
+        )
+        res = subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-ss", "0.55", "-i", os.path.join(tmp_dir, "prev.mp4"),
+             "-frames:v", "1", "-vf", "scale=540:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "pipe:1"],
+            capture_output=True, timeout=15, check=False,
+        )
+        if res.returncode != 0 or not res.stdout:
+            return jsonify(error="Preview render nahi ho paya"), 500
+        b64 = base64.b64encode(res.stdout).decode("ascii")
+        return jsonify(image=f"data:image/jpeg;base64,{b64}", at=round(sec, 1))
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 @app.route("/api/bgm", methods=["POST"])
@@ -2690,32 +3039,56 @@ def rerender_clip(job_id, idx):
         ]
 
     wm_text = data.get("watermark") if data.get("watermark") is not None else meta.get("watermark", "")
+    new_style = meta["style"]
+    if isinstance(data.get("style"), dict):
+        new_style = dict(data["style"])
+        new_style["bg"] = "none"
+    new_hook = meta.get("hook_title", "") if data.get("hook_title") is None else str(data.get("hook_title") or "").strip()[:80]
+    new_zoom = bool(meta.get("auto_zoom", False)) if data.get("auto_zoom") is None else bool(data.get("auto_zoom"))
+    new_pbar = bool(meta.get("progress_bar", False)) if data.get("progress_bar") is None else bool(data.get("progress_bar"))
+    new_sfx = bool(meta.get("hook_sfx", False)) if data.get("hook_sfx") is None else bool(data.get("hook_sfx"))
+    new_jc = bool(meta.get("jump_cut", False)) if data.get("jump_cut") is None else bool(data.get("jump_cut"))
+    new_logo_id = meta.get("logo_id", "") if data.get("logo_id") is None else str(data.get("logo_id") or "").strip()
     bgm_path = find_bgm_file(meta.get("bgm_id"))
+    logo_path = find_logo_file(new_logo_id)
     with PIPE_LOCK:
         make_clip(
             src, job_dir, meta["name"], new_ls, new_le, new_words,
-            meta["style"], meta["quality"], meta["framing"], bool(meta.get("clip_has_audio")), meta["script"],
+            new_style, meta["quality"], meta["framing"], bool(meta.get("clip_has_audio")), meta["script"],
             crop_x=meta.get("crop_x", 50), cam_pos=meta.get("cam_pos", "bl"),
             cam_layout=meta.get("cam_layout", "bottom"), cam_ratio=meta.get("cam_ratio", 38),
             split_style=meta.get("split_style", "full_cam"), cam_w_pct=meta.get("cam_w_pct", 28),
             cam_h_pct=meta.get("cam_h_pct", 40), cam_x_off=meta.get("cam_x_off", 10),
             audio_boost=bool(meta.get("audio_boost", True)),
-            hook_title=meta.get("hook_title", ""),
+            hook_title=new_hook,
             watermark=str(wm_text or "").strip()[:40],
             watermark_pos=meta.get("watermark_pos", "br"),
             watermark_opacity=meta.get("watermark_opacity", 75),
-            auto_zoom=bool(meta.get("auto_zoom", False)),
+            auto_zoom=new_zoom,
             bgm_path=bgm_path,
             bgm_vol=meta.get("bgm_vol", 0.14),
+            progress_bar=new_pbar,
+            progress_bar_color=meta.get("progress_bar_color", "#ffd60a"),
+            logo_path=logo_path,
+            logo_pos=meta.get("logo_pos", "tr"),
+            hook_sfx=new_sfx,
+            jump_cut=new_jc,
         )
 
     joined_text = " ".join(w["text"] for w in new_words).strip()
-    gen_title, gen_tags = generate_clip_meta(joined_text, hook_title=meta.get("hook_title", ""), reason=meta.get("reason", ""))
+    gen_title, gen_tags = generate_clip_meta(joined_text, hook_title=new_hook, reason=meta.get("reason", ""))
     out_path = os.path.join(job_dir, meta["name"])
     thumb_name = f"thumb_{idx}.jpg"
     has_thumb = extract_thumbnail(out_path, os.path.join(job_dir, thumb_name), new_len)
 
     meta["words"] = new_words
+    meta["style"] = new_style
+    meta["hook_title"] = new_hook
+    meta["auto_zoom"] = new_zoom
+    meta["progress_bar"] = new_pbar
+    meta["hook_sfx"] = new_sfx
+    meta["jump_cut"] = new_jc
+    meta["logo_id"] = new_logo_id
     meta["start"] = new_s
     meta["end"] = new_e
     meta["local_s"] = new_ls

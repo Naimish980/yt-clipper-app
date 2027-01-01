@@ -274,6 +274,54 @@
   .hist-item a {
     color: var(--ok); text-decoration: none; font-weight: 700; font-size: 11.5px; white-space: nowrap;
   }
+  .best-bar {
+    display: flex; gap: 6px; align-items: stretch; margin: 10px 0 6px;
+  }
+  .best-btn {
+    flex: 1; display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 13px; border-radius: 12px; cursor: pointer;
+    border: 1px solid rgba(255, 214, 10, 0.35);
+    background: linear-gradient(135deg, rgba(255,59,92,0.18), rgba(255,214,10,0.14));
+    color: var(--text); font-weight: 800; font-size: 13px;
+    transition: transform 0.12s, box-shadow 0.18s, border-color 0.18s;
+  }
+  .best-btn.on {
+    border-color: #34d399;
+    background: linear-gradient(135deg, rgba(52,211,153,0.22), rgba(255,214,10,0.18));
+    box-shadow: 0 0 0 1px rgba(52,211,153,0.4), 0 6px 18px rgba(52,211,153,0.16);
+  }
+  .best-badge {
+    font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+    background: rgba(255,255,255,0.1); color: var(--muted);
+  }
+  .best-btn.on .best-badge { background: #34d399; color: #052e16; }
+  .best-drawer {
+    display: none; margin-bottom: 10px; padding: 10px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--border);
+  }
+  .best-drawer.show { display: block; }
+  .best-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px;
+    font-size: 12px; margin-bottom: 10px;
+  }
+  .best-grid label { margin: 0; color: var(--text); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .wave-bars {
+    display: none; align-items: flex-end; gap: 2px; height: 54px;
+    padding: 6px; border-radius: 8px; background: #0c0c14; border: 1px solid var(--border);
+    margin-top: 8px; cursor: pointer;
+  }
+  .wave-bars.show { display: flex; }
+  .wave-bar {
+    flex: 1; background: rgba(52,211,153,0.55); border-radius: 2px 2px 0 0; min-height: 4px;
+    transition: background 0.1s;
+  }
+  .wave-bar.hot { background: #ff3b5c; }
+  .wave-bar:hover { background: #ffd60a; }
+  .exact-prev-img {
+    display: none; width: 100%; border-radius: 12px; border: 1px solid var(--border);
+    margin-top: 8px;
+  }
+  .exact-prev-img.show { display: block; }
   .ps-seam { height: 4px; background: #000; flex-shrink: 0; }
   .preview.light {
     background: radial-gradient(circle at 30% 25%, #a1a1c2 0%, transparent 55%), linear-gradient(160deg, #747896, #32354a);
@@ -622,6 +670,53 @@
         </div>
       </div>
 
+      <!-- ONE Single Best Part Pro Button + Drawer storing all viral upgrades -->
+      <div class="best-bar">
+        <button class="best-btn" id="bestPartBtn" type="button">
+          <span>🔥 Best Part Mode <small style="font-weight:500;color:var(--muted)">(All-in-One Pro)</small></span>
+          <span class="best-badge" id="bestPartBadge">OFF</span>
+        </button>
+        <button class="btn-dl" id="bestToggleBtn" type="button" style="white-space:nowrap;padding:0 12px">▼ Setup</button>
+      </div>
+      <div class="best-drawer" id="bestDrawer">
+        <div class="best-grid">
+          <label><input type="checkbox" id="jumpCutOn"> ✂️ Auto Jump-Cut</label>
+          <label><input type="checkbox" id="progressBarOn"> 📊 Progress Bar</label>
+          <label><input type="checkbox" id="hookSfxOn"> 🔊 Hook SFX (Whoosh)</label>
+          <label><input type="checkbox" id="autoPartsOn"> #️⃣ Auto Parts (1,2,3)</label>
+          <label><input type="checkbox" id="autoZoomOn"> 🎥 Punch-In Zoom</label>
+          <label><input type="checkbox" id="emojiOn"> 😎 Auto Emojis</label>
+          <label><input type="checkbox" id="audioBoostOn" checked> 🎙️ Audio Boost</label>
+          <label style="gap:6px">Bar: <input type="color" id="pbarColor" value="#ffd60a" style="width:32px;height:22px;padding:0;border:none"></label>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <div>
+            <label style="margin:0 0 4px">Channel PNG Logo (Optional)</label>
+            <div class="flex-row" style="gap:6px">
+              <input type="file" id="logoFile" accept=".png,.webp,.jpg,.jpeg" style="display:none">
+              <button class="btn-dl" id="logoBtn" type="button">Upload Logo</button>
+              <button class="btn-dl" id="logoClearBtn" type="button" style="display:none">✕</button>
+              <span class="muted" id="logoInfo" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">None</span>
+            </div>
+          </div>
+          <div>
+            <label style="margin:0 0 4px">Logo Corner</label>
+            <select id="logoPos">
+              <option value="tr" selected>Top Right</option>
+              <option value="tl">Top Left</option>
+              <option value="br">Bottom Right</option>
+              <option value="bl">Bottom Left</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex-row" style="gap:6px">
+          <button class="btn-dl" id="waveBtn" type="button" style="flex:1">📊 Peak Graph (Click Moments)</button>
+          <button class="btn-dl" id="exactPrevBtn" type="button" style="flex:1">👁️ 9:16 Exact Preview</button>
+        </div>
+        <div class="wave-bars" id="waveBars" title="Click any loud peak bar to jump there!"></div>
+        <div class="muted" id="waveHint" style="font-size:10.5px;margin-top:4px;display:none">Red peaks = loudest viral moments! Kisi bar par click karke start time set karo.</div>
+      </div>
+
       <div class="flex-row" style="justify-content:space-between;margin-top:8px">
         <label style="margin:0">⭐ My Presets (1-Click Save)</label>
         <button class="btn-dl" id="savePresetBtn" type="button">+ Save Current</button>
@@ -834,9 +929,6 @@
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="captionsOn" checked> Captions On</label>
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="highlightOn" checked> Multi-colour Pop</label>
           <label style="margin:0;color:var(--text)"><input type="checkbox" id="upperOn"> UPPERCASE</label>
-          <label style="margin:0;color:var(--text)"><input type="checkbox" id="emojiOn"> Auto Emojis</label>
-          <label style="margin:0;color:var(--text)"><input type="checkbox" id="autoZoomOn"> 🎥 Punch-In Zoom</label>
-          <label style="margin:0;color:var(--text)"><input type="checkbox" id="audioBoostOn" checked> 🔊 Audio Boost (-14 LUFS)</label>
         </div>
       </details>
 
@@ -861,6 +953,7 @@
           <div class="cap bottom outline-medium" id="capPreview"></div>
         </div>
         <p class="muted" id="previewLabel" style="text-align:center">Poppins · Bounce Pop · No BG Box</p>
+        <img class="exact-prev-img" id="exactPrevImg" alt="exact 9:16 preview">
       </div>
     </div>
 
@@ -1293,7 +1386,114 @@
   $("cropX").oninput = e => setCropX(e.target.value);
   $("focusChips").querySelectorAll(".chip").forEach(b => b.onclick = () => setCropX(b.dataset.x));
 
-  let bgmId = "", snapDur = 0, snapTimer = null;
+  let bgmId = "", logoId = "", bestModeOn = false, snapDur = 0, snapTimer = null;
+
+  // ---- ONE Single "Best Part Mode" Button + Drawer ----
+  function setBestPartMode(on) {
+    bestModeOn = !!on;
+    $("bestPartBtn").classList.toggle("on", bestModeOn);
+    $("bestPartBadge").textContent = bestModeOn ? "ON ✓" : "OFF";
+    $("jumpCutOn").checked = bestModeOn;
+    $("progressBarOn").checked = bestModeOn;
+    $("hookSfxOn").checked = bestModeOn;
+    $("autoZoomOn").checked = bestModeOn;
+    $("emojiOn").checked = bestModeOn;
+    $("autoPartsOn").checked = bestModeOn;
+    if (bestModeOn) {
+      $("audioBoostOn").checked = true;
+      const bb = document.querySelector('#modeChips .chip[data-mode="best"], #modeTabs .mode-tab[data-mode="best"]');
+      if (bb) bb.click();
+      setStatus("🔥 Best Part Mode ON! Jump-Cut + Progress Bar + Hook SFX + Zoom + Auto Emojis + Auto Parts ready.");
+    }
+  }
+  $("bestPartBtn").onclick = () => setBestPartMode(!bestModeOn);
+  $("bestToggleBtn").onclick = () => {
+    const open = $("bestDrawer").classList.toggle("show");
+    $("bestToggleBtn").textContent = open ? "▲ Hide" : "▼ Setup";
+  };
+
+  // Logo PNG upload
+  $("logoBtn").onclick = () => $("logoFile").click();
+  $("logoClearBtn").onclick = () => {
+    logoId = ""; $("logoInfo").textContent = "None"; $("logoClearBtn").style.display = "none"; $("logoFile").value = "";
+  };
+  $("logoFile").onchange = async () => {
+    const f = $("logoFile").files[0]; if (!f) return;
+    $("logoBtn").disabled = true; $("logoBtn").textContent = "Uploading...";
+    try {
+      const fd = new FormData(); fd.append("file", f);
+      const r = await fetch("/api/logo", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Logo upload fail", "err"); return; }
+      logoId = d.logo_id;
+      $("logoInfo").textContent = d.filename;
+      $("logoClearBtn").style.display = "inline-block";
+      setStatus(`Logo "${d.filename}" ready!`);
+    } catch { setStatus("Logo upload error", "err"); }
+    finally { $("logoBtn").disabled = false; $("logoBtn").textContent = "Upload Logo"; }
+  };
+
+  // Clickable Peak Graph (Waveform Timeline)
+  $("waveBtn").onclick = async () => {
+    const url = $("url").value.trim();
+    if (!uploadedId && !url) return setStatus("Peak graph ke liye pehle video upload karo!", "warn");
+    $("waveBtn").disabled = true; $("waveBtn").textContent = "Scanning...";
+    try {
+      const r = await fetch("/api/waveform", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ upload_id: uploadedId || "", url, quality: $("quality").value }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Waveform error", "warn"); return; }
+      const wb = $("waveBars");
+      wb.innerHTML = d.bars.map((v, i) => {
+        const sec = Math.max(0, (i / d.bars.length) * d.duration);
+        return `<div class="wave-bar ${v >= 72 ? "hot" : ""}" style="height:${v}%" data-sec="${sec.toFixed(1)}" title="${fmtTime(sec)} (${v}%)"></div>`;
+      }).join("");
+      wb.classList.add("show");
+      $("waveHint").style.display = "block";
+      wb.querySelectorAll(".wave-bar").forEach(bar => {
+        bar.onclick = () => {
+          const s = Number(bar.dataset.sec) || 0;
+          $("skipTime").value = fmtTime(s);
+          grabSnapshot(true, s);
+          setStatus(`📍 Peak moment selected: ${fmtTime(s)}!`);
+        };
+      });
+      setStatus(`📊 Peak graph ready! Red bars = loudest viral moments.`);
+    } catch { setStatus("Waveform scan error", "err"); }
+    finally { $("waveBtn").disabled = false; $("waveBtn").textContent = "📊 Peak Graph (Click Moments)"; }
+  };
+
+  // Exact 9:16 1-Frame Final Preview (<1s)
+  $("exactPrevBtn").onclick = async () => {
+    const url = $("url").value.trim();
+    if (!uploadedId && !url) return setStatus("Exact 9:16 preview ke liye pehle video upload karo!", "warn");
+    $("exactPrevBtn").disabled = true; $("exactPrevBtn").textContent = "Rendering...";
+    try {
+      const r = await fetch("/api/preview9x16", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          upload_id: uploadedId || "", url, quality: $("quality").value,
+          framing: framingMode, crop_x: cropX, cam_pos: camPos, cam_layout: camLayout,
+          cam_ratio: camRatio, split_style: splitStyle, cam_w_pct: camW, cam_h_pct: camH, cam_x_off: camXOff,
+          hook_title: $("hookTitle").value.trim(), watermark: $("wmText").value.trim(),
+          watermark_pos: $("wmPos").value, watermark_opacity: Number($("wmOp").value) || 75,
+          progress_bar: $("progressBarOn").checked, progress_bar_color: $("pbarColor").value,
+          auto_parts: $("autoPartsOn").checked, logo_id: logoId, logo_pos: $("logoPos").value,
+          script: $("script").value, at: $("snapScrubWrap").style.display !== "none" ? Number($("snapTime").value) : null,
+          style: { ...style, bg: "none", auto_emoji: $("emojiOn").checked, font: $("font").value.trim() || "Poppins ExtraBold" },
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Preview fail", "warn"); return; }
+      const img = $("exactPrevImg");
+      img.src = d.image; img.classList.add("show");
+      img.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setStatus(`👁️ Exact 9:16 preview ready (${fmtTime(d.at)})!`);
+    } catch { setStatus("Preview error", "err"); }
+    finally { $("exactPrevBtn").disabled = false; $("exactPrevBtn").textContent = "👁️ 9:16 Exact Preview"; }
+  };
 
   $("wmOp").oninput = e => { $("wmOpVal").textContent = e.target.value + "%"; };
   $("bgmVol").oninput = e => { $("bgmVolVal").textContent = e.target.value + "%"; };
@@ -1673,6 +1873,9 @@
                 <button class="trim-nudge t-e-plus" type="button">+2s</button>
               </div>
               <textarea placeholder="Captions yahan edit karo (khaali chhodo to trim sirf hoga)..."></textarea>
+              <label style="margin:6px 0 0;font-size:11.5px;color:var(--text);display:flex;align-items:center;gap:6px">
+                <input type="checkbox" class="restyle-chk"> Apply Current Font / Colour / Anim / Hook
+              </label>
               <button class="btn-sec save-cap-btn" type="button" style="width:100%;margin-top:6px;padding:7px">Save &amp; Re-render (~4s)</button>
             </div>`;
           const v = el.querySelector("video"); if (v) { v.muted = false; v.volume = 1.0; }
@@ -1703,13 +1906,24 @@
               const sb = box.querySelector(".save-cap-btn");
               sb.disabled = true; sb.textContent = "Re-rendering...";
               try {
+                const body = {
+                  text: ta.value,
+                  start_sec: parseTime(tsIn.value),
+                  end_sec: parseTime(teIn.value),
+                };
+                if (box.querySelector(".restyle-chk")?.checked) {
+                  body.style = { ...style, bg: "none", auto_emoji: $("emojiOn").checked, font: $("font").value.trim() || "Poppins ExtraBold" };
+                  body.hook_title = $("hookTitle").value.trim();
+                  body.watermark = $("wmText").value.trim();
+                  body.auto_zoom = $("autoZoomOn").checked;
+                  body.progress_bar = $("progressBarOn").checked;
+                  body.hook_sfx = $("hookSfxOn").checked;
+                  body.jump_cut = $("jumpCutOn").checked;
+                  body.logo_id = logoId;
+                }
                 const rr = await fetch(`/api/jobs/${jobIdForClip}/rerender/${idx}`, {
                   method: "POST", headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    text: ta.value,
-                    start_sec: parseTime(tsIn.value),
-                    end_sec: parseTime(teIn.value),
-                  }),
+                  body: JSON.stringify(body),
                 });
                 const rd = await rr.json();
                 if (!rr.ok) { setStatus(rd.error || "Re-render fail", "err"); return; }
@@ -1772,6 +1986,13 @@
       watermark_pos: $("wmPos").value,
       watermark_opacity: Number($("wmOp").value) || 75,
       auto_zoom: $("autoZoomOn").checked,
+      progress_bar: $("progressBarOn").checked,
+      progress_bar_color: $("pbarColor").value,
+      logo_id: logoId,
+      logo_pos: $("logoPos").value,
+      hook_sfx: $("hookSfxOn").checked,
+      auto_parts: $("autoPartsOn").checked,
+      jump_cut: $("jumpCutOn").checked,
       bgm_id: bgmId,
       bgm_vol: Number($("bgmVol").value) || 14,
       script: $("script").value,

@@ -245,16 +245,22 @@
     padding: 3px 5px; font-size: 9px; font-weight: 800; letter-spacing: 0.3px;
   }
   .snap-game {
-    border: 2px solid #34d399; background: rgba(52,211,153,0.14); color: #a7f3d0; top: 0; bottom: 0;
+    border: 2px solid #34d399; background: rgba(52,211,153,0.16); color: #a7f3d0;
+    pointer-events: auto; cursor: move; touch-action: none; user-select: none; z-index: 2;
   }
   .snap-cam {
-    border: 2px solid #ff3b5c; background: rgba(255,59,92,0.22); color: #fecdd3;
-    pointer-events: auto; cursor: move; touch-action: none; user-select: none;
+    border: 2px solid #ff3b5c; background: rgba(255,59,92,0.24); color: #fecdd3;
+    pointer-events: auto; cursor: move; touch-action: none; user-select: none; z-index: 3;
   }
   .snap-resize {
     position: absolute; width: 16px; height: 16px; border-radius: 50%;
     background: #ff3b5c; border: 2px solid #fff; cursor: nwse-resize;
     right: -6px; top: -6px; touch-action: none;
+  }
+  .snap-resize-g {
+    position: absolute; width: 16px; height: 16px; border-radius: 50%;
+    background: #34d399; border: 2px solid #052e16; cursor: nwse-resize;
+    right: -6px; bottom: -6px; touch-action: none;
   }
   .preset-bar {
     display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;
@@ -712,14 +718,17 @@
           </div>
           <div class="snap-wrap" id="snapWrap">
             <img id="snapImg" alt="video snapshot">
-            <div class="snap-box snap-game" id="snapGame">GAME</div>
-            <div class="snap-box snap-cam" id="snapCam">CAM<div class="snap-resize" id="snapResize" title="Resize box"></div></div>
+            <div class="snap-box snap-game" id="snapGame">GAME<div class="snap-resize-g" id="snapGameResize" title="Resize game box"></div></div>
+            <div class="snap-box snap-cam" id="snapCam">CAM<div class="snap-resize" id="snapResize" title="Resize cam box"></div></div>
           </div>
           <div class="flex-row" id="snapScrubWrap" style="display:none;margin-bottom:6px">
             <span class="muted" style="white-space:nowrap;min-width:98px">Frame: <b id="snapAtVal">0:00</b></span>
             <input type="range" id="snapTime" min="0" max="60" value="0" step="1">
           </div>
-          <div class="muted" style="font-size:10.5px;margin-bottom:6px">Tip: Red <b>CAM</b> box ko direct drag/resize kar sakte ho!</div>
+          <div class="flex-row" style="justify-content:space-between;margin-bottom:6px;gap:6px">
+            <span class="muted" style="font-size:10.5px;margin:0">Tip: Green <b>GAME</b> aur Red <b>CAM</b> dono drag/resize karo!</span>
+            <button class="btn-dl" id="resetGameBoxBtn" type="button" style="white-space:nowrap;font-size:10.5px;padding:4px 8px">Auto-Fit Game</button>
+          </div>
           <div class="flex-row" style="margin-bottom:6px">
             <span class="muted" style="white-space:nowrap;min-width:98px">Cam Width: <b id="camWVal">28%</b></span>
             <input type="range" id="camW" min="14" max="60" value="28">
@@ -1111,6 +1120,8 @@
   let camH = 40;
   let camXOff = 10;
   let camYOff = 60;
+  let customGameBox = false;
+  let gameX = 40, gameY = 0, gameW = 60, gameH = 100;
   let clipCount = 3;
   let clipDur = 30;
   let videoDuration = 0;
@@ -1575,6 +1586,8 @@
           upload_id: uploadedId || "", url, quality: $("quality").value,
           framing: framingMode, crop_x: cropX, cam_pos: camPos, cam_layout: camLayout,
           cam_ratio: camRatio, split_style: splitStyle, cam_w_pct: camW, cam_h_pct: camH, cam_x_off: camXOff, cam_y_off: camYOff, seam_color: $("seamColor").value,
+          game_x_pct: customGameBox ? gameX : null, game_y_pct: customGameBox ? gameY : null,
+          game_w_pct: customGameBox ? gameW : null, game_h_pct: customGameBox ? gameH : null,
           hook_title: $("hookTitle").value.trim(), watermark: $("wmText").value.trim(),
           watermark_pos: $("wmPos").value, watermark_opacity: Number($("wmOp").value) || 75,
           progress_bar: $("progressBarOn").checked, progress_bar_color: $("pbarColor").value,
@@ -1625,7 +1638,8 @@
   }
   function currentPresetState() {
     return {
-      framing: framingMode, splitStyle, camPos, camLayout, camRatio, camW, camH, camXOff, cropX,
+      framing: framingMode, splitStyle, camPos, camLayout, camRatio, camW, camH, camXOff, camYOff, cropX,
+      customGameBox, gameX, gameY, gameW, gameH,
       font: style.font, anim: style.anim, combo: style.combo,
       size: style.size, max_words: style.max_words, pos: style.pos, outline: style.outline,
       upper: style.upper, highlight: style.highlight,
@@ -1649,6 +1663,12 @@
     if (p.camW != null) { camW = p.camW; $("camW").value = camW; $("camWVal").textContent = camW + "%"; }
     if (p.camH != null) { camH = p.camH; $("camH").value = camH; $("camHVal").textContent = camH + "%"; }
     if (p.camXOff != null) { camXOff = p.camXOff; $("camX").value = camXOff; $("camXVal").textContent = camXOff + "%"; }
+    if (p.camYOff != null) { camYOff = p.camYOff; $("camY").value = camYOff; $("camYVal").textContent = camYOff + "%"; }
+    if (p.customGameBox != null) { customGameBox = !!p.customGameBox; }
+    if (p.gameX != null) gameX = p.gameX;
+    if (p.gameY != null) gameY = p.gameY;
+    if (p.gameW != null) gameW = p.gameW;
+    if (p.gameH != null) gameH = p.gameH;
     if (p.cropX != null) setCropX(p.cropX);
     if (p.font) {
       $("font").value = p.font;
@@ -1711,13 +1731,14 @@
     $("camY").value = camYOff; $("camYVal").textContent = camYOff + "%";
   }
   function updateSnapBoxes() {
-    const camBox = $("snapCam"), gameBox = $("snapGame"), rz = $("snapResize");
+    const camBox = $("snapCam"), gameBox = $("snapGame"), rz = $("snapResize"), rzg = $("snapGameResize");
     if (splitStyle === "lr") {
       camBox.style.left = "0"; camBox.style.right = "auto"; camBox.style.top = "0"; camBox.style.bottom = "0";
       camBox.style.width = "50%"; camBox.style.height = "100%";
       camBox.firstChild.nodeValue = "LEFT 50%";
-      rz.style.display = "none";
-      gameBox.style.left = "50%"; gameBox.style.right = "0"; gameBox.style.width = "50%"; gameBox.textContent = "RIGHT 50%";
+      rz.style.display = "none"; rzg.style.display = "none";
+      gameBox.style.left = "50%"; gameBox.style.top = "0"; gameBox.style.width = "50%"; gameBox.style.height = "100%";
+      gameBox.firstChild.nodeValue = "RIGHT 50%";
       return;
     }
     camXOff = Math.max(0, Math.min(100 - camW, camXOff));
@@ -1734,63 +1755,96 @@
     camBox.style.right = "auto";
     camBox.style.top = camYOff + "%";
     camBox.style.bottom = "auto";
-    camBox.firstChild.nodeValue = "CAM";
-    // Auto-show exact pure GAME zone (excludes CAM box + 2% safety margin so ZERO duplicate face!)
-    const gcut = camCenterLeft ? Math.min(62, camXOff + camW + 2) : Math.min(62, (100 - camXOff) + 2);
-    gameBox.textContent = "PURE GAME";
-    gameBox.style.width = Math.max(35, 100 - gcut) + "%";
-    gameBox.style.left = camCenterLeft ? (gcut + "%") : "0";
+    camBox.firstChild.nodeValue = `CAM ${camW}×${camH}%`;
+
+    // If user hasn't customized GAME box manually, auto-fit cleanly past CAM box (+2% margin)
+    if (!customGameBox) {
+      const gcut = camCenterLeft ? Math.min(62, camXOff + camW + 2) : Math.min(62, (100 - camXOff) + 2);
+      gameX = camCenterLeft ? gcut : 0;
+      gameY = 0;
+      gameW = Math.max(35, 100 - gcut);
+      gameH = 100;
+    }
+    gameX = Math.max(0, Math.min(100 - gameW, gameX));
+    gameY = Math.max(0, Math.min(100 - gameH, gameY));
+    rzg.style.display = "block";
+    gameBox.style.left = gameX + "%";
+    gameBox.style.top = gameY + "%";
+    gameBox.style.width = gameW + "%";
+    gameBox.style.height = gameH + "%";
     gameBox.style.right = "auto";
+    gameBox.style.bottom = "auto";
+    gameBox.firstChild.nodeValue = `GAME ${gameW}×${gameH}%`;
   }
 
-  // Pointer FREE 2D drag & resize on #snapCam (mouse + mobile touch!)
+  $("resetGameBoxBtn").onclick = () => {
+    customGameBox = false;
+    updateSnapBoxes();
+    setStatus("✓ Green GAME box auto-fit ho gaya (CAM ko cleanly exclude karke)!");
+  };
+
+  // Pointer FREE 2D drag & resize on BOTH #snapCam (RED) and #snapGame (GREEN)!
   (function initSnapDrag() {
-    const camBox = $("snapCam"), rz = $("snapResize"), wrap = $("snapWrap");
-    let mode = null, sx = 0, sy = 0, startW = 0, startH = 0, startX = 0, startY = 0;
-    function start(ev, m) {
+    const camBox = $("snapCam"), rz = $("snapResize");
+    const gameBox = $("snapGame"), rzg = $("snapGameResize");
+    const wrap = $("snapWrap");
+    let target = null, mode = null, sx = 0, sy = 0, startW = 0, startH = 0, startX = 0, startY = 0;
+    function start(ev, t, m) {
       if (splitStyle === "lr") return;
       ev.preventDefault(); ev.stopPropagation();
-      mode = m;
+      target = t; mode = m;
       const pt = ev.touches ? ev.touches[0] : ev;
       sx = pt.clientX; sy = pt.clientY;
-      startW = camW; startH = camH; startX = camXOff; startY = camYOff;
+      if (t === "cam") { startW = camW; startH = camH; startX = camXOff; startY = camYOff; }
+      else { customGameBox = true; startW = gameW; startH = gameH; startX = gameX; startY = gameY; }
     }
     function move(ev) {
-      if (!mode) return;
+      if (!mode || !target) return;
       const rect = wrap.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const pt = ev.touches ? ev.touches[0] : ev;
       const dxPct = ((pt.clientX - sx) / rect.width) * 100;
       const dyPct = ((pt.clientY - sy) / rect.height) * 100;
-      if (mode === "drag") {
-        camXOff = Math.round(Math.max(0, Math.min(100 - camW, startX + dxPct)));
-        camYOff = Math.round(Math.max(0, Math.min(100 - camH, startY + dyPct)));
-      } else {
-        const isLeft = (startX + startW / 2) <= 50;
-        const isBot = (startY + startH / 2) >= 50;
-        if (isLeft) {
-          camW = Math.round(Math.max(14, Math.min(60, startW + dxPct)));
+      if (target === "cam") {
+        if (mode === "drag") {
+          camXOff = Math.round(Math.max(0, Math.min(100 - camW, startX + dxPct)));
+          camYOff = Math.round(Math.max(0, Math.min(100 - camH, startY + dyPct)));
         } else {
-          const nw = Math.round(Math.max(14, Math.min(60, startW - dxPct)));
-          camXOff = Math.round(Math.max(0, startX + (startW - nw)));
-          camW = nw;
+          const isLeft = (startX + startW / 2) <= 50;
+          const isBot = (startY + startH / 2) >= 50;
+          if (isLeft) { camW = Math.round(Math.max(14, Math.min(60, startW + dxPct))); }
+          else {
+            const nw = Math.round(Math.max(14, Math.min(60, startW - dxPct)));
+            camXOff = Math.round(Math.max(0, startX + (startW - nw)));
+            camW = nw;
+          }
+          if (isBot) {
+            const nh = Math.round(Math.max(18, Math.min(75, startH - dyPct)));
+            camYOff = Math.round(Math.max(0, startY + (startH - nh)));
+            camH = nh;
+          } else { camH = Math.round(Math.max(18, Math.min(75, startH + dyPct))); }
         }
-        if (isBot) {
-          const nh = Math.round(Math.max(18, Math.min(75, startH - dyPct)));
-          camYOff = Math.round(Math.max(0, startY + (startH - nh)));
-          camH = nh;
+        syncCamSliders();
+      } else {
+        if (mode === "drag") {
+          gameX = Math.round(Math.max(0, Math.min(100 - gameW, startX + dxPct)));
+          gameY = Math.round(Math.max(0, Math.min(100 - gameH, startY + dyPct)));
         } else {
-          camH = Math.round(Math.max(18, Math.min(75, startH + dyPct)));
+          gameW = Math.round(Math.max(16, Math.min(100 - startX, startW + dxPct)));
+          gameH = Math.round(Math.max(20, Math.min(100 - startY, startH + dyPct)));
         }
       }
-      syncCamSliders();
       updateSnapBoxes();
     }
-    function end() { mode = null; }
-    camBox.addEventListener("mousedown", e => start(e, "drag"));
-    camBox.addEventListener("touchstart", e => start(e, "drag"), { passive: false });
-    rz.addEventListener("mousedown", e => start(e, "resize"));
-    rz.addEventListener("touchstart", e => start(e, "resize"), { passive: false });
+    function end() { mode = null; target = null; }
+    camBox.addEventListener("mousedown", e => start(e, "cam", "drag"));
+    camBox.addEventListener("touchstart", e => start(e, "cam", "drag"), { passive: false });
+    rz.addEventListener("mousedown", e => start(e, "cam", "resize"));
+    rz.addEventListener("touchstart", e => start(e, "cam", "resize"), { passive: false });
+    gameBox.addEventListener("mousedown", e => start(e, "game", "drag"));
+    gameBox.addEventListener("touchstart", e => start(e, "game", "drag"), { passive: false });
+    rzg.addEventListener("mousedown", e => start(e, "game", "resize"));
+    rzg.addEventListener("touchstart", e => start(e, "game", "resize"), { passive: false });
     window.addEventListener("mousemove", move);
     window.addEventListener("touchmove", move, { passive: false });
     window.addEventListener("mouseup", end);
@@ -2124,6 +2178,10 @@
       cam_h_pct: camH,
       cam_x_off: camXOff,
       cam_y_off: camYOff,
+      game_x_pct: customGameBox ? gameX : null,
+      game_y_pct: customGameBox ? gameY : null,
+      game_w_pct: customGameBox ? gameW : null,
+      game_h_pct: customGameBox ? gameH : null,
       seam_color: $("seamColor").value,
       audio_boost: $("audioBoostOn").checked,
       hook_title: $("hookTitle").value.trim(),

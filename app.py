@@ -1745,7 +1745,7 @@ def make_clip(
     src, job_dir, name, start, end, words, style, quality_key, framing, has_audio, script,
     on_progress=None, crop_x=50, cam_pos="bl", cam_layout="bottom", cam_ratio=40,
     split_style="pro_fill", cam_w_pct=28, cam_h_pct=40, cam_x_off=10, cam_y_off=60,
-    game_cut_pct=None, seam_color="#ffd60a",
+    game_cut_pct=None, game_x_pct=None, game_y_pct=None, game_w_pct=None, game_h_pct=None, seam_color="#ffd60a",
     audio_boost=True, hook_title="", watermark="", watermark_pos="br", watermark_opacity=75,
     auto_zoom=False, bgm_path=None, bgm_vol=0.14, job_id=None,
     progress_bar=False, progress_bar_color="#ffd60a", logo_path=None, logo_pos="tr",
@@ -1910,19 +1910,29 @@ def make_clip(
         cx = f"'trunc(iw*{cx_f:.3f}/2)*2'"
         cy = f"'trunc(ih*{y_off:.3f}/2)*2'"
 
-        # Pure Game crop: EXCLUDE the webcam completely so streamer NEVER appears twice!
-        if game_cut_pct is not None:
-            gcut = clamp(float(game_cut_pct), 0.0, 62.0) / 100.0
+        # Pure Game crop: if user dragged/resized custom GREEN GAME box, use EXACT box coordinates!
+        if game_w_pct is not None and game_h_pct is not None:
+            gx_f = clamp(float(game_x_pct or 0), 0.0, 88.0) / 100.0
+            gy_f = clamp(float(game_y_pct or 0), 0.0, 85.0) / 100.0
+            gw_f = clamp(float(game_w_pct), 12.0, max(12.0, 100.0 - gx_f * 100.0)) / 100.0
+            gh_f = clamp(float(game_h_pct), 15.0, max(15.0, 100.0 - gy_f * 100.0)) / 100.0
+            pure_game_crop = (
+                f"crop='trunc(iw*{gw_f:.3f}/2)*2':'trunc(ih*{gh_f:.3f}/2)*2':"
+                f"'trunc(iw*{gx_f:.3f}/2)*2':'trunc(ih*{gy_f:.3f}/2)*2'"
+            )
         else:
-            # Auto-exclude right past the webcam edge (+2% safety margin so face never peeks in!)
-            if cx_f + cw / 2.0 <= 0.5:
-                gcut = clamp(cx_f + cw + 0.02, 0.16, 0.62)
+            if game_cut_pct is not None:
+                gcut = clamp(float(game_cut_pct), 0.0, 62.0) / 100.0
             else:
-                gcut = clamp((1.0 - cx_f) + 0.02, 0.16, 0.62)
+                # Auto-exclude right past the webcam edge (+2% safety margin so face never peeks in!)
+                if cx_f + cw / 2.0 <= 0.5:
+                    gcut = clamp(cx_f + cw + 0.02, 0.16, 0.62)
+                else:
+                    gcut = clamp((1.0 - cx_f) + 0.02, 0.16, 0.62)
 
-        game_keep_frac = max(0.35, 1.0 - gcut)
-        game_x_expr = f"'trunc(iw*{gcut:.3f}/2)*2'" if (cx_f + cw / 2.0 <= 0.5) else "0"
-        pure_game_crop = f"crop='trunc(iw*{game_keep_frac:.3f}/2)*2':ih:{game_x_expr}:0"
+            game_keep_frac = max(0.35, 1.0 - gcut)
+            game_x_expr = f"'trunc(iw*{gcut:.3f}/2)*2'" if (cx_f + cw / 2.0 <= 0.5) else "0"
+            pure_game_crop = f"crop='trunc(iw*{game_keep_frac:.3f}/2)*2':ih:{game_x_expr}:0"
 
         # Subtle studio pop (crisp contrast & saturation — makes gameplay & facecam pop!)
         studio_pop = "" if IS_RENDER else ",eq=contrast=1.05:saturation=1.10"
@@ -2428,6 +2438,10 @@ def run_job(job_id, cfg):
                     cam_x_off=cfg.get("cam_x_off", 10),
                     cam_y_off=cfg.get("cam_y_off"),
                     game_cut_pct=cfg.get("game_cut_pct"),
+                    game_x_pct=cfg.get("game_x_pct"),
+                    game_y_pct=cfg.get("game_y_pct"),
+                    game_w_pct=cfg.get("game_w_pct"),
+                    game_h_pct=cfg.get("game_h_pct"),
                     seam_color=cfg.get("seam_color", "#ffd60a"),
                     audio_boost=bool(cfg.get("audio_boost", True)),
                     hook_title=eff_hook,
@@ -2484,6 +2498,10 @@ def run_job(job_id, cfg):
                             "cam_x_off": cfg.get("cam_x_off", 10),
                             "cam_y_off": cfg.get("cam_y_off"),
                             "game_cut_pct": cfg.get("game_cut_pct"),
+                            "game_x_pct": cfg.get("game_x_pct"),
+                            "game_y_pct": cfg.get("game_y_pct"),
+                            "game_w_pct": cfg.get("game_w_pct"),
+                            "game_h_pct": cfg.get("game_h_pct"),
                             "seam_color": cfg.get("seam_color", "#ffd60a"),
                             "audio_boost": bool(cfg.get("audio_boost", True)),
                             "hook_title": eff_hook,
@@ -2775,6 +2793,20 @@ def create_job():
     cam_y_off = int(clamp(float(raw_cy), 0.0, 82.0)) if raw_cy is not None and str(raw_cy).strip() != "" else None
     raw_gc = data.get("game_cut_pct")
     game_cut_pct = int(clamp(float(raw_gc), 0.0, 62.0)) if raw_gc is not None and str(raw_gc).strip() != "" else None
+
+    def _opt_pct(key, lo, hi):
+        v = data.get(key)
+        if v is None or str(v).strip() == "":
+            return None
+        try:
+            return int(clamp(float(v), lo, hi))
+        except (TypeError, ValueError):
+            return None
+
+    game_x_pct = _opt_pct("game_x_pct", 0.0, 88.0)
+    game_y_pct = _opt_pct("game_y_pct", 0.0, 85.0)
+    game_w_pct = _opt_pct("game_w_pct", 12.0, 100.0)
+    game_h_pct = _opt_pct("game_h_pct", 15.0, 100.0)
     seam_color = (data.get("seam_color") or "#ffd60a").strip()
     if not HEX_RE.match(seam_color):
         seam_color = "#ffd60a"
@@ -2808,6 +2840,10 @@ def create_job():
         "cam_x_off": cam_x_off,
         "cam_y_off": cam_y_off,
         "game_cut_pct": game_cut_pct,
+        "game_x_pct": game_x_pct,
+        "game_y_pct": game_y_pct,
+        "game_w_pct": game_w_pct,
+        "game_h_pct": game_h_pct,
         "seam_color": seam_color,
         "audio_boost": bool(data.get("audio_boost", True)),
         "hook_title": (data.get("hook_title") or "").strip()[:80],
@@ -3122,6 +3158,8 @@ def preview_9x16():
             split_style=data.get("split_style", "pro_fill"), cam_w_pct=data.get("cam_w_pct", 28),
             cam_h_pct=data.get("cam_h_pct", 40), cam_x_off=data.get("cam_x_off", 10),
             cam_y_off=data.get("cam_y_off"), game_cut_pct=data.get("game_cut_pct"),
+            game_x_pct=data.get("game_x_pct"), game_y_pct=data.get("game_y_pct"),
+            game_w_pct=data.get("game_w_pct"), game_h_pct=data.get("game_h_pct"),
             seam_color=data.get("seam_color", "#ffd60a"),
             audio_boost=False, hook_title=hk,
             watermark=(data.get("watermark") or "").strip()[:40],
@@ -3277,6 +3315,8 @@ def rerender_clip(job_id, idx):
             split_style=meta.get("split_style", "pro_fill"), cam_w_pct=meta.get("cam_w_pct", 28),
             cam_h_pct=meta.get("cam_h_pct", 40), cam_x_off=meta.get("cam_x_off", 10),
             cam_y_off=meta.get("cam_y_off"), game_cut_pct=meta.get("game_cut_pct"),
+            game_x_pct=meta.get("game_x_pct"), game_y_pct=meta.get("game_y_pct"),
+            game_w_pct=meta.get("game_w_pct"), game_h_pct=meta.get("game_h_pct"),
             seam_color=meta.get("seam_color", "#ffd60a"),
             audio_boost=bool(meta.get("audio_boost", True)),
             hook_title=new_hook,

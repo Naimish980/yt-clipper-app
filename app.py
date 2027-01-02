@@ -96,6 +96,7 @@ ANIM_PRESETS = {
 
 ALLOWED_MODELS = {"tiny", "base", "small", "medium"}
 MAX_JOB_AGE_SEC = 24 * 3600  # auto-delete ALL old clips, downloads, uploads after 1 day (24h)
+MAX_TOTAL_OUTPUT_BYTES = 1500 * 1024 * 1024  # hard 1.5 GB cap so local PC NEVER fills up!
 
 
 # ---------------------------------------------------------------- helpers
@@ -491,6 +492,39 @@ def prune_old_jobs():
             except OSError:
                 pass
     prune_cache()
+
+    # Hard total disk cap (1.5 GB): if still over limit, delete oldest non-active folders first!
+    if os.path.isdir(OUT_DIR):
+        entries = []
+        total_sz = 0
+        for name in os.listdir(OUT_DIR):
+            if name in active or name == "_sfx_hook.wav":
+                continue
+            full = os.path.join(OUT_DIR, name)
+            if name == "_cache" and os.path.isdir(full):
+                for fn in os.listdir(full):
+                    fp = os.path.join(full, fn)
+                    if os.path.isfile(fp):
+                        sz = os.path.getsize(fp)
+                        total_sz += sz
+                        entries.append((os.path.getmtime(fp), sz, fp, False))
+            elif os.path.isdir(full) and (JOB_ID_RE.match(name) or name.startswith(("up_", "bgm_", "logo_"))):
+                sz = _dir_size(full)
+                total_sz += sz
+                entries.append((os.path.getmtime(full), sz, full, True))
+        if total_sz > MAX_TOTAL_OUTPUT_BYTES:
+            entries.sort(key=lambda x: x[0])  # oldest first
+            for _mt, sz, path, is_dir in entries:
+                if total_sz <= MAX_TOTAL_OUTPUT_BYTES:
+                    break
+                try:
+                    if is_dir:
+                        shutil.rmtree(path, ignore_errors=True)
+                    else:
+                        os.remove(path)
+                    total_sz -= sz
+                except OSError:
+                    pass
 
 
 def _start_auto_cleanup_daemon():
@@ -1403,7 +1437,11 @@ def cleanup_temp(job_dir, keep_clips=True):
         return
     for name in os.listdir(job_dir):
         full = os.path.join(job_dir, name)
-        if keep_clips and CLIP_NAME_RE.match(name):
+        if keep_clips and (
+            CLIP_NAME_RE.match(name)
+            or re.match(r"^thumb_\d{1,3}\.jpg$", name)
+            or re.match(r"^meta_\d{1,3}\.json$", name)
+        ):
             continue
         try:
             if os.path.isdir(full):

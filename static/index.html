@@ -1050,9 +1050,10 @@
     <div class="card">
       <div class="step-head">
         <h2 class="step-title"><span class="step-num">3</span> Your Clips</h2>
-        <div class="flex-row" style="gap:6px">
+        <div class="flex-row" style="gap:6px;flex-wrap:wrap">
           <a class="btn-dl" id="dlZipBtn" href="#" style="display:none;text-decoration:none">📦 ZIP</a>
           <button class="btn-dl" id="dlAllBtn" type="button" style="display:none">Save All</button>
+          <button class="btn-dl btn-danger" id="delJobBtn" type="button" style="display:none" title="Clips + downloaded video delete karo">🗑️ Delete</button>
         </div>
       </div>
       <div class="status" id="status">Upar link ya video file daalo aur <b>Clips Banao</b> dabao!</div>
@@ -1072,7 +1073,11 @@
       </div>
       <div class="results" id="results"></div>
       <details class="more" id="historyDetails" style="margin-top:14px">
-        <summary>📂 Recent Clips History</summary>
+        <summary>📂 Storage &amp; History <span id="storageBadge" class="muted" style="font-weight:500"></span></summary>
+        <div class="flex-row" style="justify-content:space-between;align-items:center;margin:6px 0 8px;gap:8px;flex-wrap:wrap">
+          <span class="muted" style="font-size:11px;margin:0">Old clips &amp; downloads <b>24h</b> me auto-delete ho jaate hain.</span>
+          <button class="btn-dl btn-danger" id="delAllStorageBtn" type="button" style="white-space:nowrap">🗑️ Delete All</button>
+        </div>
         <div id="historyList" class="muted">Loading...</div>
       </details>
     </div>
@@ -2221,7 +2226,7 @@
     }
 
     setBusy(true); $("results").innerHTML = ""; renderedUrls.clear(); lastClips = [];
-    $("dlAllBtn").style.display = "none"; $("dlZipBtn").style.display = "none"; $("dlResult").classList.remove("show");
+    $("dlAllBtn").style.display = "none"; $("dlZipBtn").style.display = "none"; $("delJobBtn").style.display = "none"; $("dlResult").classList.remove("show");
     $("barFill").style.width = "3%"; $("pctText").textContent = "3%";
     setStatus("Start ho raha hai...");
     if (window.innerWidth <= 900) $("status").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2276,6 +2281,7 @@
         if (lastClips.length > 0 && currentJobId) {
           $("dlZipBtn").href = `/api/jobs/${currentJobId}/zip`;
           $("dlZipBtn").style.display = "inline-block";
+          $("delJobBtn").style.display = "inline-block";
         }
         loadHistory();
       }
@@ -2303,19 +2309,85 @@
     if (!document.hidden && currentJobId) pollOnce(currentJobId);
   });
 
-  // ---- Recent Clips History ----
+  // ---- Delete current job's clips + downloaded/uploaded video ----
+  $("delJobBtn").onclick = async () => {
+    if (!confirm("Is batch ki saari clips aur downloaded/uploaded video delete karni hai?")) return;
+    $("delJobBtn").disabled = true;
+    try {
+      const r = await fetch("/api/cleanup", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          job_id: currentJobId || "",
+          upload_id: uploadedId || "",
+          url: $("url").value.trim(),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Delete fail", "err"); return; }
+      $("results").innerHTML = ""; renderedUrls.clear(); lastClips = [];
+      $("dlZipBtn").style.display = "none"; $("dlAllBtn").style.display = "none"; $("delJobBtn").style.display = "none";
+      $("dlResult").classList.remove("show");
+      currentJobId = null; uploadedId = null;
+      if ($("videoCard")) $("videoCard").classList.remove("show");
+      $("snapWrap").classList.remove("show"); $("snapScrubWrap").style.display = "none";
+      setStatus(`🗑️ Clips aur source video delete ho gaye! (${d.freed_mb} MB free)`);
+      loadHistory();
+    } catch { setStatus("Delete error", "err"); }
+    finally { $("delJobBtn").disabled = false; }
+  };
+
+  // ---- Delete ALL stored clips, downloads, uploads, BGM & logos ----
+  $("delAllStorageBtn").onclick = async () => {
+    if (!confirm("Saari purani clips, downloaded videos, uploads, BGM aur logos delete karne hain?")) return;
+    $("delAllStorageBtn").disabled = true;
+    try {
+      const r = await fetch("/api/cleanup_all", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Delete all fail", "err"); return; }
+      $("results").innerHTML = ""; renderedUrls.clear(); lastClips = [];
+      $("dlZipBtn").style.display = "none"; $("dlAllBtn").style.display = "none"; $("delJobBtn").style.display = "none";
+      $("dlResult").classList.remove("show");
+      currentJobId = null; uploadedId = null; bgmId = ""; logoId = "";
+      $("bgmInfo").textContent = "None"; $("bgmClearBtn").style.display = "none";
+      $("logoInfo").textContent = "None"; $("logoClearBtn").style.display = "none";
+      $("snapWrap").classList.remove("show"); $("snapScrubWrap").style.display = "none";
+      setStatus(`🗑️ Sab delete ho gaya! ${d.freed_mb} MB disk space free ho gaya.`);
+      loadHistory();
+    } catch { setStatus("Delete all error", "err"); }
+    finally { $("delAllStorageBtn").disabled = false; }
+  };
+
+  // ---- Recent Clips History + Storage MB + Per-job Delete ----
   async function loadHistory() {
     try {
       const r = await fetch("/api/history", { cache: "no-store" });
       if (!r.ok) return;
       const d = await r.json();
+      if ($("storageBadge")) {
+        $("storageBadge").textContent = `· ${d.storage_mb ?? 0} MB (auto-del 24h)`;
+      }
       const listEl = $("historyList");
-      if (!d.jobs || !d.jobs.length) { listEl.textContent = "Abhi koi recent clips nahi hain."; return; }
+      if (!d.jobs || !d.jobs.length) { listEl.textContent = "Clean! Koi stored clips nahi hain."; return; }
       listEl.innerHTML = d.jobs.map(j => `
-        <div class="hist-item">
-          <div><strong style="color:var(--text)">${j.count} clip${j.count > 1 ? "s" : ""}</strong> <span class="muted">· ${j.created}</span></div>
-          <a href="${j.zip_url}" download>📦 ZIP</a>
+        <div class="hist-item" data-hid="${j.id}">
+          <div><strong style="color:var(--text)">${j.count} clip${j.count > 1 ? "s" : ""}</strong> <span class="muted">· ${j.size_mb ?? 0}MB · ${j.created}</span></div>
+          <div class="flex-row" style="gap:8px">
+            <a href="${j.zip_url}" download>📦 ZIP</a>
+            <button class="btn-dl btn-danger del-hist-btn" type="button" data-id="${j.id}" style="padding:3px 7px;font-size:11px">🗑️</button>
+          </div>
         </div>`).join("");
+      listEl.querySelectorAll(".del-hist-btn").forEach(btn => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            const rr = await fetch(`/api/jobs/${btn.dataset.id}`, { method: "DELETE" });
+            const dd = await rr.json();
+            if (!rr.ok) { setStatus(dd.error || "Delete fail", "err"); return; }
+            setStatus(`🗑️ Clip + source delete ho gaya! (${dd.freed_mb} MB free)`);
+            loadHistory();
+          } catch { setStatus("Delete error", "err"); }
+        };
+      });
     } catch {}
   }
   loadHistory();

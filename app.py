@@ -95,7 +95,7 @@ ANIM_PRESETS = {
 }
 
 ALLOWED_MODELS = {"tiny", "base", "small", "medium"}
-MAX_JOB_AGE_SEC = 2 * 3600  # auto-cleanup old cloud jobs after 2h
+MAX_JOB_AGE_SEC = 24 * 3600  # auto-delete ALL old clips, downloads, uploads after 1 day (24h)
 
 
 # ---------------------------------------------------------------- helpers
@@ -395,25 +395,117 @@ def update_slot(job_id, idx, **kw):
                 break
 
 
+def _dir_size(path):
+    total = 0
+    if not os.path.exists(path):
+        return 0
+    if os.path.isfile(path):
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return 0
+    for root, _dirs, files in os.walk(path):
+        for fn in files:
+            try:
+                total += os.path.getsize(os.path.join(root, fn))
+            except OSError:
+                pass
+    return total
+
+
+def _active_job_ids():
+    with JOBS_LOCK:
+        return {jid for jid, j in JOBS.items() if j.get("status") not in ("done", "error", "cancelled")}
+
+
+def _delete_job_and_source(job_id, remove_source=True):
+    """Deletes a job folder AND (optionally) its uploaded/cached downloaded source videos."""
+    freed = 0
+    job_dir = os.path.join(OUT_DIR, job_id)
+    upload_ids = set()
+    urls = set()
+    if os.path.isdir(job_dir) and remove_source:
+        for fn in glob.glob(os.path.join(job_dir, "meta_*.json")):
+            try:
+                with open(fn, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                if meta.get("upload_id"):
+                    upload_ids.add(meta["upload_id"])
+                if meta.get("url"):
+                    urls.add((meta["url"], meta.get("quality") or "high"))
+            except Exception:  # noqa: BLE001
+                pass
+    if os.path.isdir(job_dir):
+        freed += _dir_size(job_dir)
+        shutil.rmtree(job_dir, ignore_errors=True)
+    with JOBS_LOCK:
+        JOBS.pop(job_id, None)
+    if remove_source:
+        for uid in upload_ids:
+            if JOB_ID_RE.match(uid):
+                ud = os.path.join(OUT_DIR, f"up_{uid}")
+                if os.path.isdir(ud):
+                    freed += _dir_size(ud)
+                    shutil.rmtree(ud, ignore_errors=True)
+        for u, q in urls:
+            try:
+                ck = cache_key(u, q)
+                cp = os.path.join(CACHE_DIR, f"{ck}.mp4")
+                if os.path.isfile(cp):
+                    freed += os.path.getsize(cp)
+                    os.remove(cp)
+            except Exception:  # noqa: BLE001
+                pass
+    return freed
+
+
 def prune_old_jobs():
     now = time.time()
-    stale = []
+    active = _active_job_ids()
     with JOBS_LOCK:
         for jid, j in list(JOBS.items()):
             if now - j.get("created_at", now) > MAX_JOB_AGE_SEC and j.get("status") in ("done", "error", "cancelled"):
-                stale.append(jid)
-                del JOBS[jid]
-    for jid in stale:
-        shutil.rmtree(os.path.join(OUT_DIR, jid), ignore_errors=True)
-    # Also prune old kept local upload folders (> 1h)
-    for name in os.listdir(OUT_DIR):
-        if name.startswith("up_"):
+                JOBS.pop(jid, None)
+    # Sweep ALL on-disk folders older than 24h (even ones created before a server restart!)
+    if os.path.isdir(OUT_DIR):
+        for name in os.listdir(OUT_DIR):
+            if name in active or name in ("_cache", "_sfx_hook.wav"):
+                continue
             full = os.path.join(OUT_DIR, name)
             try:
-                if os.path.isdir(full) and now - os.path.getmtime(full) > 3600:
-                    shutil.rmtree(full, ignore_errors=True)
+                age = now - os.path.getmtime(full)
+                if os.path.isdir(full):
+                    if JOB_ID_RE.match(name) and age > MAX_JOB_AGE_SEC:
+                        shutil.rmtree(full, ignore_errors=True)
+                    elif name.startswith(("up_", "bgm_", "logo_")) and age > MAX_JOB_AGE_SEC:
+                        shutil.rmtree(full, ignore_errors=True)
             except OSError:
                 pass
+    # Also prune downloaded _cache/* files older than 24h / over size cap
+    if os.path.isdir(CACHE_DIR):
+        for name in os.listdir(CACHE_DIR):
+            fp = os.path.join(CACHE_DIR, name)
+            try:
+                if os.path.isfile(fp) and now - os.path.getmtime(fp) > MAX_JOB_AGE_SEC:
+                    os.remove(fp)
+            except OSError:
+                pass
+    prune_cache()
+
+
+def _start_auto_cleanup_daemon():
+    """Runs 24h disk cleanup immediately on startup and every 30 minutes automatically."""
+    def _loop():
+        while True:
+            try:
+                prune_old_jobs()
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(1800)
+    threading.Thread(target=_loop, daemon=True).start()
+
+
+_start_auto_cleanup_daemon()
 
 
 def default_model_name():
@@ -3398,18 +3490,91 @@ def download_job_zip(job_id):
     return resp
 
 
+@app.route("/api/jobs/<job_id>", methods=["DELETE"])
+def delete_job(job_id):
+    """Deletes one job's clips + its uploaded/downloaded source videos immediately."""
+    if not JOB_ID_RE.match(job_id):
+        return jsonify(error="Invalid job ID"), 400
+    if job_id in _active_job_ids():
+        return jsonify(error="Job abhi chal raha hai — pehle Cancel dabao"), 409
+    freed = _delete_job_and_source(job_id, remove_source=True)
+    return jsonify(ok=True, freed_mb=round(freed / (1024 * 1024), 1))
+
+
+@app.route("/api/cleanup", methods=["POST"])
+def cleanup_current():
+    """Deletes current job's clips + optional uploaded/cached downloaded video right after user downloads."""
+    data = request.get_json(force=True, silent=True) or {}
+    freed = 0
+    jid = (data.get("job_id") or "").strip()
+    if jid and JOB_ID_RE.match(jid) and jid not in _active_job_ids():
+        freed += _delete_job_and_source(jid, remove_source=True)
+    uid = (data.get("upload_id") or "").strip()
+    if uid and JOB_ID_RE.match(uid):
+        ud = os.path.join(OUT_DIR, f"up_{uid}")
+        if os.path.isdir(ud):
+            freed += _dir_size(ud)
+            shutil.rmtree(ud, ignore_errors=True)
+    url = (data.get("url") or "").strip()
+    if url:
+        for qk in QUALITY_PRESETS:
+            try:
+                cp = os.path.join(CACHE_DIR, f"{cache_key(url, qk)}.mp4")
+                if os.path.isfile(cp):
+                    freed += os.path.getsize(cp)
+                    os.remove(cp)
+            except Exception:  # noqa: BLE001
+                pass
+    return jsonify(ok=True, freed_mb=round(freed / (1024 * 1024), 1))
+
+
+@app.route("/api/cleanup_all", methods=["POST"])
+def cleanup_all_storage():
+    """Wipes ALL finished clips, downloaded _cache videos, uploads, BGM, and logos immediately."""
+    active = _active_job_ids()
+    freed = 0
+    if os.path.isdir(OUT_DIR):
+        for name in os.listdir(OUT_DIR):
+            if name in active or name == "_sfx_hook.wav":
+                continue
+            full = os.path.join(OUT_DIR, name)
+            try:
+                if name == "_cache" and os.path.isdir(full):
+                    for fn in os.listdir(full):
+                        fp = os.path.join(full, fn)
+                        if os.path.isfile(fp):
+                            freed += os.path.getsize(fp)
+                            os.remove(fp)
+                elif os.path.isdir(full) and (JOB_ID_RE.match(name) or name.startswith(("up_", "bgm_", "logo_"))):
+                    freed += _dir_size(full)
+                    shutil.rmtree(full, ignore_errors=True)
+            except OSError:
+                pass
+    with JOBS_LOCK:
+        for jid in list(JOBS.keys()):
+            if jid not in active:
+                JOBS.pop(jid, None)
+    return jsonify(ok=True, freed_mb=round(freed / (1024 * 1024), 1))
+
+
 @app.route("/api/history")
 def clip_history():
-    """Returns up to 8 most recent finished job folders with playable clips."""
+    """Returns up to 8 most recent finished job folders + total storage MB used (auto-deletes >24h)."""
+    prune_old_jobs()
     items = []
     if not os.path.isdir(OUT_DIR):
-        return jsonify(jobs=[])
+        return jsonify(jobs=[], storage_mb=0.0, auto_delete_hours=24)
+    total_bytes = _dir_size(CACHE_DIR)
     for name in os.listdir(OUT_DIR):
+        if name.startswith(("up_", "bgm_", "logo_")):
+            total_bytes += _dir_size(os.path.join(OUT_DIR, name))
+            continue
         if not JOB_ID_RE.match(name):
             continue
         jdir = os.path.join(OUT_DIR, name)
         if not os.path.isdir(jdir):
             continue
+        total_bytes += _dir_size(jdir)
         clips = sorted(n for n in os.listdir(jdir) if CLIP_NAME_RE.match(n))
         if not clips:
             continue
@@ -3418,6 +3583,7 @@ def clip_history():
             "id": name,
             "created": time.strftime("%d %b, %I:%M %p", time.localtime(mt)),
             "count": len(clips),
+            "size_mb": round(_dir_size(jdir) / (1024 * 1024), 1),
             "zip_url": f"/api/jobs/{name}/zip",
             "clips": [
                 {
@@ -3429,7 +3595,7 @@ def clip_history():
             ],
         }))
     items.sort(key=lambda x: x[0], reverse=True)
-    return jsonify(jobs=[x[1] for x in items[:8]])
+    return jsonify(jobs=[x[1] for x in items[:8]], storage_mb=round(total_bytes / (1024 * 1024), 1), auto_delete_hours=24)
 
 
 @app.route("/api/jobs/<job_id>/cancel", methods=["POST"])

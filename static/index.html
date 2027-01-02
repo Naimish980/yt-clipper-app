@@ -190,6 +190,41 @@
     position: absolute; inset: 0; display: none; flex-direction: column; pointer-events: none;
   }
   .preview-split.show { display: flex; }
+  /* ---- Visual 11-Card Layout Picker (matching pro gaming clippers!) ---- */
+  .layout-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 8px; margin: 8px 0 10px;
+  }
+  .layout-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+    padding: 10px 9px; border-radius: 12px; cursor: pointer; text-align: left;
+    background: #14121f; border: 1.5px solid #2b2640; color: var(--text);
+    transition: border-color 0.15s, background 0.15s, transform 0.12s;
+  }
+  .layout-card:hover { border-color: #6b5b95; background: #1a1729; }
+  .layout-card.active {
+    border-color: #ff2d78; background: #1f1426;
+    box-shadow: 0 0 0 1px rgba(255,45,120,0.45), 0 4px 14px rgba(255,45,120,0.16);
+  }
+  .layout-card strong { font-size: 11.5px; line-height: 1.15; font-weight: 800; color: #fff; }
+  .layout-card small { font-size: 9.8px; line-height: 1.2; color: #9a93b3; }
+  .lc-ico {
+    position: relative; width: 28px; height: 42px; border-radius: 5px;
+    background: #232033; border: 1px solid rgba(255,255,255,0.22); overflow: hidden; flex-shrink: 0;
+  }
+  .lc-g { position: absolute; background: linear-gradient(180deg, #38efea, #22d3ee); }
+  .lc-c { position: absolute; background: linear-gradient(180deg, #ff3e8a, #e11d74); }
+  .lc-blur { position: absolute; inset: 0; background: #3b3750; }
+  .lc-grad { position: absolute; inset: 0; background: linear-gradient(135deg, #22d3ee, #0e7490 60%, #1e293b); }
+  .lc-pip {
+    border: 1.5px solid #fff; border-radius: 2px; box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+  }
+  .lc-circle { border-radius: 50%; border: 1.5px solid #fff; }
+  .find-cam-btn {
+    background: linear-gradient(135deg, rgba(34,211,238,0.18), rgba(255,45,120,0.18)) !important;
+    border-color: rgba(34,211,238,0.55) !important; color: #fff !important; font-weight: 800 !important;
+  }
+  .find-cam-btn:hover { border-color: #22d3ee !important; }
   .ps-pane {
     display: flex; align-items: center; justify-content: center; font-size: 11px;
     font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase;
@@ -596,13 +631,58 @@
         <p class="muted">Khud Start (<code>0:30</code>), End (<code>1:00</code>) ya Seconds badal sakte ho.</p>
       </details>
 
-      <label>Screen Layout (Streamer / Game)</label>
-      <div class="chips scroll-strip" id="framingChips">
-        <button class="chip active" type="button" data-f="crop">Full Crop</button>
-        <button class="chip" type="button" data-f="split">🎬 2-Part Split</button>
-        <button class="chip" type="button" data-f="blur">Full View (Blur BG)</button>
+      <label>Screen Layout (11 Pro Presets)</label>
+      <div class="layout-grid" id="layoutGrid">
+        <button class="layout-card" type="button" data-f="split" data-ss="pro_fill" data-lay="top">
+          <div class="lc-ico"><div class="lc-c" style="inset:0 0 60% 0"></div><div class="lc-g" style="inset:42% 0 0 0"></div></div>
+          <strong>Face + gameplay</strong><small>Camera above action</small>
+        </button>
+        <button class="layout-card active" type="button" data-f="split" data-ss="pro_fill" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0 0 42% 0"></div><div class="lc-c" style="inset:60% 0 0 0"></div></div>
+          <strong>Gameplay + face</strong><small>Camera below action</small>
+        </button>
+        <button class="layout-card" type="button" data-f="blur" data-ss="pro_fill" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-blur"></div><div class="lc-g" style="inset:28% 0 28% 0"></div></div>
+          <strong>Blurred fill</strong><small>Keep complete source</small>
+        </button>
+        <button class="layout-card" type="button" data-f="crop" data-ss="pro_fill" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-grad"></div></div>
+          <strong>Fill screen</strong><small>Full-frame centre crop</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="game_only" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0"></div></div>
+          <strong>Gameplay only</strong><small>Pure game, no cam</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="pip_tl" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0"></div><div class="lc-c lc-pip" style="top:3px;left:3px;width:9px;height:9px"></div></div>
+          <strong>Camera top-left</strong><small>Floating facecam</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="pip_tr" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0"></div><div class="lc-c lc-pip" style="top:3px;right:3px;width:9px;height:9px"></div></div>
+          <strong>Camera top-right</strong><small>Floating facecam</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="pip_bl" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0"></div><div class="lc-c lc-pip" style="bottom:4px;left:3px;width:9px;height:9px"></div></div>
+          <strong>Camera bot-left</strong><small>Floating facecam</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="pip_br" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0"></div><div class="lc-c lc-pip" style="bottom:4px;right:3px;width:9px;height:9px"></div></div>
+          <strong>Camera bot-right</strong><small>Floating facecam</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="pip_circle" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-g" style="inset:0"></div><div class="lc-c lc-circle" style="top:3px;left:3px;width:10px;height:10px"></div></div>
+          <strong>Circle camera</strong><small>Round cam above game</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="side_by_side" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-c" style="inset:0 60% 0 0"></div><div class="lc-g" style="inset:0 0 0 42%"></div></div>
+          <strong>Side by side</strong><small>Cam &amp; game columns</small>
+        </button>
+        <button class="layout-card" type="button" data-f="split" data-ss="full_cam" data-lay="bottom">
+          <div class="lc-ico"><div class="lc-blur"></div><div class="lc-g" style="inset:14% 1px 46% 1px;border:1px solid #fff"></div><div class="lc-c" style="inset:60% 0 0 0"></div></div>
+          <strong>Wide card + cam</strong><small>Dark blur game card</small>
+        </button>
       </div>
-      <div id="cropFocusBox" style="margin-top:8px">
+      <div id="cropFocusBox" style="display:none;margin-top:8px">
         <div class="chips scroll-strip" id="focusChips">
           <button class="chip" type="button" data-x="0">◀ Left</button>
           <button class="chip" type="button" data-x="25">Mid-L</button>
@@ -615,19 +695,17 @@
           <input type="range" id="cropX" min="0" max="100" value="50">
         </div>
       </div>
-      <div id="camPosBox" style="display:none;margin-top:8px">
-        <span class="muted" style="display:block;margin-bottom:4px">2-Part Split Style</span>
-        <div class="chips scroll-strip" id="splitStyleChips" style="margin-bottom:8px">
-          <button class="chip active" type="button" data-ss="pro_fill">🔥 Pro Fill (No Blur!)</button>
-          <button class="chip" type="button" data-ss="full_cam">Full Card + Dark BG</button>
-          <button class="chip" type="button" data-ss="lr">Left | Right (50/50)</button>
-        </div>
-        <span class="muted" style="display:block;margin-bottom:4px">Clip mein Streamer Cam kahan rakhein?</span>
-        <div class="chips scroll-strip" id="camLayoutChips" style="margin-bottom:8px">
-          <button class="chip" type="button" data-lay="top">⬆ Upar (Top)</button>
-          <button class="chip active" type="button" data-lay="bottom">⬇ Neeche (Bottom)</button>
-        </div>
+      <div id="camPosBox" style="display:block;margin-top:8px">
         <div id="camCornerWrap" style="display:block;margin-bottom:8px">
+          <span class="muted" style="display:block;margin-bottom:5px"><b>Facecam position</b> (original video se cut hoga!)</span>
+          <div class="chips scroll-strip" id="camPosChips" style="margin-bottom:8px">
+            <button class="chip" type="button" data-cam="tl">↖ Top-left</button>
+            <button class="chip" type="button" data-cam="tr">↗ Top-right</button>
+            <button class="chip active" type="button" data-cam="bl">↙ Bottom-left</button>
+            <button class="chip" type="button" data-cam="br">↘ Bottom-right</button>
+            <button class="chip" type="button" data-cam="bc">↓ Bottom-centre</button>
+            <button class="chip find-cam-btn" id="findCamBtn" type="button">🔍 Find my facecam</button>
+          </div>
           <div class="flex-row" style="justify-content:space-between;margin-bottom:6px">
             <span class="muted" style="margin:0">Live Frame Crop Check</span>
             <button class="btn-dl" id="snapBtn" type="button">🖼️ Grab Real Frame</button>
@@ -642,13 +720,6 @@
             <input type="range" id="snapTime" min="0" max="60" value="0" step="1">
           </div>
           <div class="muted" style="font-size:10.5px;margin-bottom:6px">Tip: Red <b>CAM</b> box ko direct drag/resize kar sakte ho!</div>
-          <span class="muted" style="display:block;margin-bottom:4px">Facecam corner (original video se cut hoga!)</span>
-          <div class="chips scroll-strip" id="camPosChips" style="margin-bottom:8px">
-            <button class="chip active" type="button" data-cam="bl">Bottom Left</button>
-            <button class="chip" type="button" data-cam="br">Bottom Right</button>
-            <button class="chip" type="button" data-cam="tl">Top Left</button>
-            <button class="chip" type="button" data-cam="tr">Top Right</button>
-          </div>
           <div class="flex-row" style="margin-bottom:6px">
             <span class="muted" style="white-space:nowrap;min-width:98px">Cam Width: <b id="camWVal">28%</b></span>
             <input type="range" id="camW" min="14" max="60" value="28">
@@ -666,7 +737,7 @@
             <input type="range" id="camY" min="0" max="82" value="60">
           </div>
           <div class="flex-row" style="margin-bottom:6px">
-            <span class="muted" style="white-space:nowrap;min-width:98px">Seam Line:</span>
+            <span class="muted" style="white-space:nowrap;min-width:98px">Seam / Ring:</span>
             <input type="color" id="seamColor" value="#ffd60a" style="width:42px;height:26px;padding:0;border:none">
             <button class="btn-dl" id="splitPrevBtn" type="button" style="flex:1">👁️ Check Final Split</button>
           </div>
@@ -1030,7 +1101,7 @@
 
   let uploadedId = null;
   let clipMode = "best";
-  let framingMode = "crop";
+  let framingMode = "split";
   let cropX = 50;
   let splitStyle = "pro_fill";
   let camPos = "bl";
@@ -1355,14 +1426,24 @@
   }
   syncRanges();
 
-  // ---- framing, crop focus (Left/Center/Right), & streamer facecam split ----
+  // ---- framing, crop focus (Left/Center/Right), & 11-card visual layout picker ----
   function updateSplitPreview() {
     const box = $("previewSplit");
-    if (framingMode !== "split") { box.classList.remove("show"); return; }
+    if (framingMode !== "split" || ["game_only", "pip_tl", "pip_tr", "pip_bl", "pip_br", "pip_circle"].includes(splitStyle)) {
+      box.classList.remove("show");
+      return;
+    }
     box.classList.add("show");
+    box.style.flexDirection = splitStyle === "side_by_side" ? "row" : "column";
     const topEl = $("psTop"), botEl = $("psBot");
-    const gameLabel = splitStyle === "lr" ? "RIGHT HALF" : (splitStyle === "full_cam" ? "🎮 WIDE GAME" : "🎮 PURE GAME");
-    const camLabel = splitStyle === "lr" ? "LEFT HALF" : "👤 STREAMER CAM";
+    if (splitStyle === "side_by_side") {
+      topEl.className = "ps-pane ps-cam"; topEl.textContent = "CAM"; topEl.style.width = camRatio + "%"; topEl.style.height = "100%";
+      botEl.className = "ps-pane ps-game"; botEl.textContent = "GAME"; botEl.style.width = (100 - camRatio) + "%"; botEl.style.height = "100%";
+      return;
+    }
+    topEl.style.width = "100%"; botEl.style.width = "100%";
+    const gameLabel = splitStyle === "full_cam" ? "🎮 WIDE GAME" : "🎮 PURE GAME";
+    const camLabel = "👤 STREAMER CAM";
     if (camLayout === "top") {
       topEl.className = "ps-pane ps-cam"; topEl.textContent = camLabel; topEl.style.height = camRatio + "%";
       botEl.className = "ps-pane ps-game"; botEl.textContent = gameLabel; botEl.style.height = (100 - camRatio) + "%";
@@ -1372,21 +1453,27 @@
     }
   }
 
-  $("framingChips").querySelectorAll(".chip").forEach(b => {
-    b.onclick = () => {
-      $("framingChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      framingMode = b.dataset.f;
+  $("layoutGrid").querySelectorAll(".layout-card").forEach(card => {
+    card.onclick = () => {
+      $("layoutGrid").querySelectorAll(".layout-card").forEach(x => x.classList.remove("active"));
+      card.classList.add("active");
+      framingMode = card.dataset.f;
+      splitStyle = card.dataset.ss || "pro_fill";
+      camLayout = card.dataset.lay || "bottom";
       $("cropFocusBox").style.display = framingMode === "crop" ? "block" : "none";
       $("camPosBox").style.display = framingMode === "split" ? "block" : "none";
-      if (framingMode === "split") {
-        $("pos").value = "middle";
-        style.pos = "middle";
-        refreshPreview();
+      const hasHSeam = framingMode === "split" && ["pro_fill", "full_cam", "corner", "lr"].includes(splitStyle);
+      if (hasHSeam) {
+        $("pos").value = "seam"; style.pos = "seam";
+      } else if ($("pos").value === "seam") {
+        $("pos").value = "bottom"; style.pos = "bottom";
       }
+      refreshPreview();
       updateSplitPreview();
+      updateSnapBoxes();
     };
   });
+  updateSplitPreview();
 
   function setCropX(v) {
     cropX = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
@@ -1553,10 +1640,11 @@
   }
   function applyPresetState(p) {
     if (!p) return;
-    if (p.framing) { const b = document.querySelector(`#framingChips .chip[data-fr="${p.framing}"]`); if (b) b.click(); }
-    if (p.splitStyle) { const b = document.querySelector(`#splitStyleChips .chip[data-ss="${p.splitStyle}"]`); if (b) b.click(); }
-    if (p.camPos) { const b = document.querySelector(`#camPosChips .chip[data-cam="${p.camPos}"]`); if (b) b.click(); }
-    if (p.camLayout) { const b = document.querySelector(`#camLayoutChips .chip[data-lay="${p.camLayout}"]`); if (b) b.click(); }
+    const lcMatch = [...document.querySelectorAll("#layoutGrid .layout-card")].find(c =>
+      c.dataset.f === (p.framing || framingMode) &&
+      (p.framing !== "split" || (c.dataset.ss === (p.splitStyle || splitStyle) && (c.dataset.lay === (p.camLayout || camLayout) || !["pro_fill","full_cam"].includes(p.splitStyle))))
+    );
+    if (lcMatch) lcMatch.click();
     if (p.camRatio) { const b = document.querySelector(`#camRatioChips .chip[data-rat="${p.camRatio}"]`); if (b) b.click(); }
     if (p.camW != null) { camW = p.camW; $("camW").value = camW; $("camWVal").textContent = camW + "%"; }
     if (p.camH != null) { camH = p.camH; $("camH").value = camH; $("camHVal").textContent = camH + "%"; }
@@ -1754,25 +1842,15 @@
     snapTimer = setTimeout(() => grabSnapshot(true, v), 300);
   };
 
-  $("splitStyleChips").querySelectorAll(".chip").forEach(b => {
+  $("camPosChips").querySelectorAll(".chip[data-cam]").forEach(b => {
     b.onclick = () => {
-      $("splitStyleChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      splitStyle = b.dataset.ss;
-      $("camCornerWrap").style.display = splitStyle === "lr" ? "none" : "block";
-      updateSplitPreview();
-      updateSnapBoxes();
-    };
-  });
-
-  $("camPosChips").querySelectorAll(".chip").forEach(b => {
-    b.onclick = () => {
-      $("camPosChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
+      $("camPosChips").querySelectorAll(".chip[data-cam]").forEach(x => x.classList.remove("active"));
       b.classList.add("active");
       camPos = b.dataset.cam;
-      // Snap free box coordinates to selected corner cleanly!
+      // Snap free box coordinates to selected corner/bottom-centre cleanly!
       if (camPos === "bl") { camXOff = 8; camYOff = Math.max(0, 100 - camH); }
       else if (camPos === "br") { camXOff = Math.max(0, 100 - camW - 4); camYOff = Math.max(0, 100 - camH); }
+      else if (camPos === "bc") { camXOff = Math.round((100 - camW) / 2); camYOff = Math.max(0, 100 - camH); }
       else if (camPos === "tl") { camXOff = 8; camYOff = 0; }
       else { camXOff = Math.max(0, 100 - camW - 4); camYOff = 0; }
       syncCamSliders();
@@ -1780,14 +1858,36 @@
     };
   });
 
-  $("camLayoutChips").querySelectorAll(".chip").forEach(b => {
-    b.onclick = () => {
-      $("camLayoutChips").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      camLayout = b.dataset.lay;
-      updateSplitPreview();
-    };
-  });
+  // Auto-detect streamer facecam corner/box!
+  $("findCamBtn").onclick = async () => {
+    const url = $("url").value.trim();
+    if (!uploadedId && !url) return setStatus("Facecam auto-find ke liye pehle video upload karo!", "warn");
+    $("findCamBtn").disabled = true;
+    $("findCamBtn").textContent = "🔍 Finding...";
+    try {
+      const r = await fetch("/api/find_facecam", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ upload_id: uploadedId || "", url, quality: $("quality").value }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setStatus(d.error || "Facecam detect nahi hua", "warn"); return; }
+      camPos = d.cam_pos || "bl";
+      camW = d.cam_w_pct || 28;
+      camH = d.cam_h_pct || 40;
+      camXOff = d.cam_x_off ?? 8;
+      camYOff = d.cam_y_off ?? 60;
+      $("camPosChips").querySelectorAll(".chip[data-cam]").forEach(x => x.classList.toggle("active", x.dataset.cam === camPos));
+      syncCamSliders();
+      await grabSnapshot(true);
+      updateSnapBoxes();
+      setStatus(`🎯 Facecam mil gaya (${camPos.toUpperCase()} · ${d.confidence}% match)! Zaroorat ho to box halka drag kar lo.`);
+    } catch {
+      setStatus("Facecam scan error", "err");
+    } finally {
+      $("findCamBtn").disabled = false;
+      $("findCamBtn").textContent = "🔍 Find my facecam";
+    }
+  };
 
   $("camW").oninput = e => {
     camW = Math.max(14, Math.min(60, Math.round(Number(e.target.value) || 28)));

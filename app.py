@@ -1761,9 +1761,10 @@ def make_clip(
     max_words = int(clamp(int(style.get("max_words", 4)), 1, 8))
     fx = clamp(float(crop_x if crop_x is not None else 50), 0.0, 100.0) / 100.0
 
-    # Compute split seam Y in PlayResY=1920 coordinates so captions sit DEAD-CENTER on the divider line!
+    # Compute split seam Y in PlayResY=1920 coordinates ONLY for horizontal split modes!
     seam_y_1920 = None
-    if framing == "split":
+    has_h_seam = framing == "split" and split_style in ("pro_fill", "full_cam", "corner", "lr")
+    if has_h_seam:
         cf = clamp(float(cam_ratio or 40), 28.0, 55.0) / 100.0
         seam_y_1920 = int(1920 * (cf if cam_layout == "top" else (1.0 - cf)))
 
@@ -1775,9 +1776,11 @@ def make_clip(
     has_subs = bool(chunks) or bool(hk_clean) or bool(wm_clean)
     if has_subs:
         eff_style = dict(style)
-        # Auto-anchor captions cleanly on the divider seam in Split mode unless user picked top/middle!
-        if framing == "split" and (eff_style.get("pos") or "seam") in ("bottom", "seam"):
+        # Auto-anchor captions cleanly on the divider seam ONLY for horizontal split modes!
+        if has_h_seam and (eff_style.get("pos") or "seam") in ("bottom", "seam"):
             eff_style["pos"] = "seam"
+        elif framing == "split" and not has_h_seam and (eff_style.get("pos") or "bottom") == "seam":
+            eff_style["pos"] = "bottom"
         with open(ass_path, "w", encoding="utf-8-sig") as f:
             f.write(build_ass(
                 chunks, eff_style, length, script=script, hook_title=hk_clean,
@@ -1936,7 +1939,75 @@ def make_clip(
                 f"drawbox=x=0:y={max(0, sy - 2)}:w={out_w}:h=4:color={s_col}@0.95:t=fill,setsar=1"
             )
 
-        if split_style == "lr":
+        if split_style == "game_only":
+            # Gameplay ONLY: pure game area cropped to completely exclude the webcam, filled 9:16 edge-to-edge!
+            fc = (
+                f"[0:v:0]{pure_game_crop},"
+                f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{out_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2{studio_pop},setsar=1"
+            )
+        elif split_style == "side_by_side":
+            # Vertical Column Split: CAM left column + PURE GAME right column!
+            cam_w_col = int((out_w * clamp(float(cam_ratio or 40), 28.0, 52.0) / 100.0) // 2) * 2
+            game_w_col = out_w - cam_w_col
+            fc = (
+                f"[0:v:0]split=2[g][c];"
+                f"[c]crop='trunc(iw*{cw:.3f}/2)*2':'trunc(ih*{ch:.3f}/2)*2':{cx}:{cy},"
+                f"scale={cam_w_col}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={cam_w_col}:{out_h}:(iw-ow)/2:(ih-oh)/2{studio_pop}[c2];"
+                f"[g]{pure_game_crop},"
+                f"scale={game_w_col}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={game_w_col}:{out_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2{studio_pop}[g2];"
+                f"[c2][g2]hstack=inputs=2,"
+                f"drawbox=x={max(0, cam_w_col - 5)}:y=0:w=10:h={out_h}:color=black@0.85:t=fill,"
+                f"drawbox=x={max(0, cam_w_col - 2)}:y=0:w=4:h={out_h}:color={s_col}@0.95:t=fill,setsar=1"
+            )
+        elif split_style in ("pip_tl", "pip_tr", "pip_bl", "pip_br"):
+            # Floating framed Facecam card over full edge-to-edge pure gameplay!
+            pw = int((out_w * 0.34) // 2) * 2
+            ph = int((pw * 0.92) // 2) * 2
+            pad = 32
+            pos_map = {
+                "pip_tl": f"{pad}:{pad + 60}",
+                "pip_tr": f"W-w-{pad}:{pad + 60}",
+                "pip_bl": f"{pad}:H-h-{pad + 220}",
+                "pip_br": f"W-w-{pad}:H-h-{pad + 220}",
+            }
+            pxy = pos_map[split_style]
+            fc = (
+                f"[0:v:0]split=2[g][c];"
+                f"[g]{pure_game_crop},"
+                f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{out_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2{studio_pop}[g2];"
+                f"[c]crop='trunc(iw*{cw:.3f}/2)*2':'trunc(ih*{ch:.3f}/2)*2':{cx}:{cy},"
+                f"scale={pw}:{ph}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={pw}:{ph}:(iw-ow)/2:(ih-oh)/2{studio_pop},"
+                f"drawbox=x=0:y=0:w=iw:h=ih:color={s_col}@0.95:t=6[c2];"
+                f"[g2][c2]overlay={pxy},setsar=1"
+            )
+        elif split_style == "pip_circle":
+            # Round Circle Facecam with crisp glowing ring floating above gameplay!
+            d = int((out_w * 0.35) // 2) * 2
+            r_in = d / 2.0 - 6.0
+            r_out = d / 2.0 - 1.0
+            # Extract accent RGB for circular glowing ring
+            h_hex = s_col.lstrip("#")
+            rr, gg, bb = int(h_hex[0:2], 16), int(h_hex[2:4], 16), int(h_hex[4:6], 16)
+            fc = (
+                f"[0:v:0]split=2[g][c];"
+                f"[g]{pure_game_crop},"
+                f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={out_w}:{out_h}:(iw-ow)*{fx:.3f}:(ih-oh)/2{studio_pop}[g2];"
+                f"[c]crop='trunc(iw*{cw:.3f}/2)*2':'trunc(ih*{ch:.3f}/2)*2':{cx}:{cy},"
+                f"scale={d}:{d}:force_original_aspect_ratio=increase:flags={scale_flag},"
+                f"crop={d}:{d}:(iw-ow)/2:(ih-oh)/2{studio_pop},format=rgba,"
+                f"geq=r='if(between(hypot(X-W/2,Y-H/2),{r_in:.1f},{r_out:.1f}),{rr},r(X,Y))':"
+                f"g='if(between(hypot(X-W/2,Y-H/2),{r_in:.1f},{r_out:.1f}),{gg},g(X,Y))':"
+                f"b='if(between(hypot(X-W/2,Y-H/2),{r_in:.1f},{r_out:.1f}),{bb},b(X,Y))':"
+                f"a='if(lte(hypot(X-W/2,Y-H/2),{r_out:.1f}),255,0)'[c2];"
+                f"[g2][c2]overlay=36:96,setsar=1"
+            )
+        elif split_style == "lr":
             left_h, right_h = (cam_h, game_h) if cam_layout == "top" else (game_h, cam_h)
             left_f = (
                 f"[g]crop='trunc(iw/2/2)*2':ih:0:0,"
@@ -2669,7 +2740,7 @@ def create_job():
         crop_x = 50.0
 
     cam_pos = (data.get("cam_pos") or "bl").strip().lower()
-    if cam_pos not in ("bl", "br", "tl", "tr"):
+    if cam_pos not in ("bl", "br", "tl", "tr", "bc"):
         cam_pos = "bl"
 
     cam_layout = (data.get("cam_layout") or "top").strip().lower()
@@ -2677,7 +2748,7 @@ def create_job():
         cam_layout = "top"
 
     split_style = (data.get("split_style") or "pro_fill").strip().lower()
-    if split_style not in ("pro_fill", "lr", "full_cam", "corner"):
+    if split_style not in ("pro_fill", "lr", "full_cam", "corner", "game_only", "side_by_side", "pip_tl", "pip_tr", "pip_bl", "pip_br", "pip_circle"):
         split_style = "pro_fill"
 
     try:
@@ -2819,6 +2890,98 @@ def job_status(job_id):
         if not job:
             return jsonify(error="Job nahi mila"), 404
         return jsonify({k: v for k, v in job.items() if k not in ("cancel_requested", "created_at")})
+
+
+@app.route("/api/find_facecam", methods=["POST"])
+def find_facecam():
+    """Auto-detects streamer webcam corner/box using pure ffmpeg + numpy (skin-tone + temporal stability)."""
+    data = request.get_json(force=True, silent=True) or {}
+    upload_id = (data.get("upload_id") or "").strip()
+    url = (data.get("url") or "").strip()
+    quality = (data.get("quality") or "high").strip().lower()
+    src = find_upload_file(upload_id) if upload_id else get_cached_video(url, quality)
+    if not src:
+        return jsonify(error="Facecam find karne ke liye pehle video upload karo!"), 400
+    media = probe_media(src)
+    dur = float(media.get("duration") or 0)
+    if dur <= 0:
+        return jsonify(error="Video duration read nahi hui"), 400
+
+    W, H = 160, 90
+    frames = []
+    for frac in (0.15, 0.40, 0.65):
+        sec = clamp(dur * frac, 0.3, max(0.4, dur - 0.5))
+        cmd = [
+            "ffmpeg", "-v", "error", "-ss", f"{sec:.2f}", "-i", src,
+            "-frames:v", "1", "-vf", f"scale={W}:{H}",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=15, check=False)
+        if res.returncode == 0 and len(res.stdout) == W * H * 3:
+            frames.append(np.frombuffer(res.stdout, dtype=np.uint8).reshape((H, W, 3)).astype(np.float32))
+    if not frames:
+        return jsonify(error="Video frame extract nahi ho paya"), 500
+
+    # Average skin-tone mask + low-motion (static webcam wall/chair) map
+    skin_acc = np.zeros((H, W), dtype=np.float32)
+    for fr in frames:
+        r, g, b = fr[:, :, 0], fr[:, :, 1], fr[:, :, 2]
+        mx = np.maximum(np.maximum(r, g), b)
+        mn = np.minimum(np.minimum(r, g), b)
+        # Warm skin-tone detector (works well on Indian & global skin tones under stream lighting!)
+        cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+        cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+        mask = (r > 70) & (g > 35) & (b > 20) & ((mx - mn) > 12) & (cb >= 75) & (cb <= 129) & (cr >= 131) & (cr <= 176)
+        skin_acc += mask.astype(np.float32)
+    skin_map = skin_acc / len(frames)
+
+    if len(frames) >= 2:
+        motion = np.mean([np.mean(np.abs(frames[i] - frames[i - 1]), axis=2) for i in range(1, len(frames))], axis=0)
+        stability = 1.0 - np.clip(motion / 60.0, 0.0, 1.0)
+    else:
+        stability = np.full((H, W), 0.5, dtype=np.float32)
+
+    # 5 candidate webcam regions: (id, x0, y0, x1, y1) in fractional coords
+    candidates = [
+        ("bl", 0.02, 0.55, 0.40, 1.00),
+        ("br", 0.60, 0.55, 0.98, 1.00),
+        ("tl", 0.02, 0.00, 0.40, 0.45),
+        ("tr", 0.60, 0.00, 0.98, 0.45),
+        ("bc", 0.30, 0.55, 0.70, 1.00),
+    ]
+    best = None
+    for cid, fx0, fy0, fx1, fy1 in candidates:
+        x0, x1 = int(fx0 * W), int(fx1 * W)
+        y0, y1 = int(fy0 * H), int(fy1 * H)
+        s_roi = skin_map[y0:y1, x0:x1]
+        st_roi = stability[y0:y1, x0:x1]
+        score = float(np.mean(s_roi) * 2.4 + np.mean(st_roi) * 0.45)
+        if best is None or score > best[0]:
+            # Tighten around strongest skin centroid inside the winning region
+            ys, xs = np.where(s_roi > 0.3)
+            if xs.size >= 12:
+                cx_rel = float(np.median(xs))
+                cx_abs = (x0 + cx_rel) / W
+                w_pct = int(clamp(round(max(24.0, (np.percentile(xs, 92) - np.percentile(xs, 8)) / W * 100.0 + 12.0)), 22, 42))
+                x_pct = int(clamp(round(cx_abs * 100.0 - w_pct / 2.0), 0, 100 - w_pct))
+                h_pct = int(clamp(round((y1 - y0) / H * 100.0), 34, 48))
+                y_pct = int(clamp(round(fy0 * 100.0), 0, 100 - h_pct))
+            else:
+                w_pct, h_pct = 28, 40
+                x_pct = int(clamp(round(fx0 * 100.0 + (4 if cid == "bl" else 6)), 0, 100 - w_pct))
+                y_pct = int(clamp(round(fy0 * 100.0), 0, 100 - h_pct))
+            best = (score, cid, x_pct, y_pct, w_pct, h_pct)
+
+    score, cid, x_pct, y_pct, w_pct, h_pct = best
+    return jsonify(
+        found=True,
+        cam_pos=cid,
+        cam_x_off=x_pct,
+        cam_y_off=y_pct,
+        cam_w_pct=w_pct,
+        cam_h_pct=h_pct,
+        confidence=int(clamp(round(score * 100), 35, 98)),
+    )
 
 
 @app.route("/api/snapshot", methods=["POST"])
